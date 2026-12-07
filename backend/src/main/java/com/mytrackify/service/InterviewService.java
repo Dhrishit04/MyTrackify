@@ -21,17 +21,20 @@ public class InterviewService {
     private final CompanyRepository companyRepository;
     private final InterviewExperienceRepository experienceRepository;
     private final InterviewProcessRepository processRepository;
+    private final NotificationService notificationService;
 
     public InterviewService(ApplicationJourneyRepository journeyRepository,
                            StudentRepository studentRepository,
                            CompanyRepository companyRepository,
                            InterviewExperienceRepository experienceRepository,
-                           InterviewProcessRepository processRepository) {
+                           InterviewProcessRepository processRepository,
+                           NotificationService notificationService) {
         this.journeyRepository = journeyRepository;
         this.studentRepository = studentRepository;
         this.companyRepository = companyRepository;
         this.experienceRepository = experienceRepository;
         this.processRepository = processRepository;
+        this.notificationService = notificationService;
     }
 
     @Transactional
@@ -42,11 +45,26 @@ public class InterviewService {
         Company company = companyRepository.findById(request.getCompanyId())
                 .orElseThrow(() -> new ResourceNotFoundException("Company not found"));
 
+        LocalDate applicationDate = LocalDate.parse(request.getApplicationDate());
+        if (applicationDate.isAfter(LocalDate.now())) {
+            throw new IllegalArgumentException("Application date can't be in the future");
+        }
+        // Spec: one log per company per placement cycle (30 days) to keep duplicates out
+        boolean duplicate = journeyRepository.findByStudentIdOrderByApplicationDateDesc(studentId).stream()
+                .anyMatch(j -> j.getProcess() != null && company.getId().equals(j.getProcess().getCompany().getId())
+                        && Math.abs(java.time.temporal.ChronoUnit.DAYS.between(j.getApplicationDate(), applicationDate)) < 30);
+        if (duplicate) {
+            throw new IllegalArgumentException("You already logged " + company.getName() + " within 30 days of this date");
+        }
+
         ApplicationJourney journey = ApplicationJourney.builder()
                 .student(student)
+                .process(currentProcess(company, applicationDate))
                 .applicationType(request.getApplicationType())
-                .applicationDate(LocalDate.parse(request.getApplicationDate()))
+                .applicationDate(applicationDate)
                 .finalOutcome(request.getFinalOutcome())
+                .finalRoundReached(request.getRounds().stream()
+                        .mapToInt(LogExperienceRequest.RoundData::getRoundNumber).max().orElse(0))
                 .build();
 
         // Create round attempts and experiences
@@ -71,7 +89,44 @@ public class InterviewService {
             journey.getRoundAttempts().add(attempt);
         }
 
-        return journeyRepository.save(journey);
+        ApplicationJourney saved = journeyRepository.save(journey);
+
+        // Keep the company's denormalised counters in step with what students log
+        company.setTotalApplications(nz(company.getTotalApplications()) + 1);
+        if ("Selected".equals(request.getFinalOutcome())) {
+            company.setTotalOffers(nz(company.getTotalOffers()) + 1);
+        }
+        company.setAvgSuccessRate(java.math.BigDecimal.valueOf(
+                nz(company.getTotalOffers()) * 100.0 / company.getTotalApplications())
+                .setScale(2, java.math.RoundingMode.HALF_UP));
+        companyRepository.save(company);
+        notificationService.notifySavers(company, studentId);
+        return saved;
+    }
+
+    private static int nz(Integer v) {
+        return v == null ? 0 : v;
+    }
+
+    /** The company's current hiring process, created on first log for that academic year. */
+    private InterviewProcess currentProcess(Company company, LocalDate applicationDate) {
+        return processRepository.findFirstByCompany_IdAndIsCurrentTrueOrderByCreatedAtDesc(company.getId())
+                .orElseGet(() -> {
+                    int start = applicationDate.getMonthValue() >= 7 ? applicationDate.getYear() : applicationDate.getYear() - 1;
+                    return processRepository.save(InterviewProcess.builder()
+                            .company(company)
+                            .academicYear(start + "-" + String.format("%02d", (start + 1) % 100))
+                            .build());
+                });
+    }
+
+    // no per-student dedupe, so one student can upvote repeatedly; add a votes table if it gets gamed
+    @Transactional
+    public int markHelpful(Long experienceId) {
+        InterviewExperience experience = experienceRepository.findById(experienceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Experience not found: " + experienceId));
+        experience.setHelpfulCount(nz(experience.getHelpfulCount()) + 1);
+        return experienceRepository.save(experience).getHelpfulCount();
     }
 
     @Transactional

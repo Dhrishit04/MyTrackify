@@ -116,7 +116,7 @@ export interface ModerationQueueItem {
 }
 
 export interface ApiError {
-  response?: { data?: { message?: string } };
+  response?: { status?: number; data?: { message?: string } };
   message?: string;
 }
 
@@ -140,6 +140,7 @@ export interface Company {
 export interface CompanyWithProcess extends Company {
   currentProcess: InterviewProcess | null;
   recentExperiences: InterviewExperience[];
+  roundStats: RoundStats[];
 }
 
 // --- Interview Process ---
@@ -165,8 +166,7 @@ export interface ProcessRound {
 // --- Application Journey ---
 export interface ApplicationJourney {
   id: number;
-  studentId: number;
-  processId: number;
+  companyId: number | null;
   applicationType: 'On-Campus' | 'Off-Campus';
   applicationDate: string;
   finalOutcome: 'Selected' | 'Rejected' | 'In Progress' | 'Withdrew';
@@ -174,7 +174,6 @@ export interface ApplicationJourney {
   compensationOffered: number | null;
   roleOffered: string | null;
   createdAt: string;
-  updatedAt: string;
   // Joined data
   companyName?: string;
   companySector?: string;
@@ -196,16 +195,13 @@ export interface RoundAttempt {
 // --- Interview Experience ---
 export interface InterviewExperience {
   id: number;
-  attemptId: number;
   questionsAsked: string;
   topics: string[];
-  interviewerFocus: string;
   preparationTips: string;
   difficultyRating: number; // 1-5
   helpfulCount: number;
   verified: boolean;
   createdAt: string;
-  updatedAt: string;
   // Joined data
   studentAnonymizedId?: string;
   roundNumber?: number;
@@ -221,9 +217,12 @@ export interface ReadinessAnalysis {
   similarStudentsCount: number;
   similarStudentsSuccessRate: number;
   overallSuccessRate: number;
+  /** Students selected here who filled in their skills: the benchmark size */
+  selectedStudentsCount: number;
+  /** False until the student has rated their skills on the Profile page */
+  profileComplete: boolean;
   yourStrengths: SkillAssessment[];
   focusAreas: SkillGap[];
-  timeline: TimelineAssessment;
 }
 
 export interface SkillAssessment {
@@ -242,11 +241,6 @@ export interface SkillGap {
   prevalence: string;
 }
 
-export interface TimelineAssessment {
-  avgPrepWeeks: number;
-  companyVisitInWeeks: number;
-  status: 'COMFORTABLE' | 'MODERATE' | 'TIGHT';
-}
 
 export interface RoundStats {
   roundNumber: number;
@@ -256,6 +250,7 @@ export interface RoundStats {
   failedCount: number;
   eliminationRate: number;
   avgDifficulty: number;
+  topTopics: string[];
 }
 
 export interface DashboardStats {
@@ -275,7 +270,6 @@ export interface ActivityItem {
   title: string;
   subtitle: string;
   timestamp: string;
-  icon: string;
 }
 
 export interface ChartDataPoint {
@@ -320,6 +314,31 @@ export interface AuthResponse {
   refreshToken: string;
   tokenType?: string;
   user: StudentProfile;
+}
+
+// --- Profile ---
+export interface UpdateProfileRequest {
+  leetcodeEasy: number;
+  leetcodeMedium: number;
+  leetcodeHard: number;
+  contestRating: number | null;
+  /** Self-rated 0..1 for DP, Graphs, Trees, Arrays, Strings */
+  skillVector: number[];
+}
+
+// --- Notifications ---
+export interface NotificationItem {
+  id: number;
+  message: string;
+  /** In-app path to open, e.g. /companies/3 */
+  link?: string;
+  createdAt: string;
+  unread: boolean;
+}
+
+export interface NotificationFeed {
+  items: NotificationItem[];
+  unreadCount: number;
 }
 
 // --- Log Experience ---

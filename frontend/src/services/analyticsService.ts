@@ -1,19 +1,14 @@
+import api from './api';
 import type { DashboardStats, ReadinessAnalysis } from '../types';
-import { dashboardStats, readinessData } from './mockData';
-
-const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 export const analyticsService = {
   async getDashboardStats(): Promise<DashboardStats> {
-    await delay(600);
-    return dashboardStats;
+    const res = await api.get('/analytics/dashboard');
+    return res.data.data;
   },
 
   async getReadiness(companyId: number): Promise<ReadinessAnalysis> {
-    await delay(800);
-    return {
-      ...readinessData,
-      companyId,
-    };
+    const res = await api.get('/analytics/readiness', { params: { companyId } });
+    return res.data.data;
   },
 };

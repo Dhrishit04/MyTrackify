@@ -1,7 +1,8 @@
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Link } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import AppLayout from './components/layout/AppLayout';
 import ProtectedRoute from './components/common/ProtectedRoute';
+import AreaRoute from './components/common/AreaRoute';
 import Login from './pages/Login';
 import AdminLogin from './pages/AdminLogin';
 import Register from './pages/Register';
@@ -13,14 +14,11 @@ import Profile from './pages/Profile';
 import Analytics from './pages/Analytics';
 import AdminPanel from './pages/AdminPanel';
 import Landing from './pages/Landing';
-import { TransitionProvider, TransitionSync } from './components/transition/TransitionProvider';
-import CustomCursor from './components/cursor/CustomCursor';
 
 function App() {
   return (
     <AuthProvider>
       <Router>
-        <TransitionProvider>
           <Routes>
             {/* Public Routes */}
             <Route path="/" element={<Landing />} />
@@ -28,11 +26,13 @@ function App() {
             <Route path="/admin/login" element={<AdminLogin />} />
             <Route path="/register" element={<Register />} />
 
-            {/* Protected Routes */}
+            {/* Student app */}
             <Route
               element={
                 <ProtectedRoute>
-                  <AppLayout />
+                  <AreaRoute area="student">
+                    <AppLayout />
+                  </AreaRoute>
                 </ProtectedRoute>
               }
             >
@@ -42,6 +42,18 @@ function App() {
               <Route path="/log-experience" element={<LogExperience />} />
               <Route path="/profile" element={<Profile />} />
               <Route path="/analytics" element={<Analytics />} />
+            </Route>
+
+            {/* Admin console: separate area, admins only */}
+            <Route
+              element={
+                <ProtectedRoute>
+                  <AreaRoute area="admin">
+                    <AppLayout />
+                  </AreaRoute>
+                </ProtectedRoute>
+              }
+            >
               <Route path="/admin" element={<AdminPanel />} />
             </Route>
 
@@ -49,21 +61,18 @@ function App() {
             <Route
               path="*"
               element={
-                <div className="min-h-screen bg-gradient-hero flex items-center justify-center text-center">
+                <div className="min-h-screen flex items-center justify-center text-center">
                   <div>
-                    <h1 className="text-6xl font-bold text-gradient mb-4">404</h1>
-                    <p className="text-surface-400 mb-6">Page not found</p>
-                    <a href="/dashboard" className="text-primary-400 hover:text-primary-300 text-sm font-medium">
-                      ← Back to Dashboard
-                    </a>
+                    <p className="label-mono">Error 404</p>
+                    <h1 className="mt-2 text-2xl font-semibold tracking-tight">Page not found</h1>
+                    <Link to="/dashboard" className="mt-6 inline-block text-sm text-surface-300 hover:text-surface-100">
+                      ← Back to the app
+                    </Link>
                   </div>
                 </div>
               }
             />
           </Routes>
-          <CustomCursor />
-          <TransitionSync />
-        </TransitionProvider>
       </Router>
     </AuthProvider>
   );

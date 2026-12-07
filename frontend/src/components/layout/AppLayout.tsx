@@ -4,11 +4,12 @@ import Header from './Header';
 
 export default function AppLayout() {
   return (
-    <div className="flex min-h-screen bg-gradient-hero">
+    <div className="relative min-h-screen bg-black">
+      <div className="app-backdrop" aria-hidden="true" />
       <Sidebar />
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="relative z-10 mx-auto flex min-h-screen max-w-[1400px] flex-col gap-4 px-3 pt-3 pb-24 md:pl-24 md:pr-6 md:pt-4 md:pb-6">
         <Header />
-        <main className="flex-1 overflow-y-auto p-6 min-w-0">
+        <main className="glass-sheet min-w-0 flex-1 rounded-[28px] p-4 md:p-8">
           <Outlet />
         </main>
       </div>

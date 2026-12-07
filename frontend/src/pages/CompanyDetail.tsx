@@ -6,37 +6,40 @@ import ExperienceCard from '../components/company/ExperienceCard';
 import SuccessRateChart from '../components/analytics/SuccessRateChart';
 import Badge from '../components/common/Badge';
 import { companyService } from '../services/companyService';
-import type { CompanyWithProcess, RoundStats } from '../types';
+import { studentService } from '../services/studentService';
+import type { CompanyWithProcess } from '../types';
 
 export default function CompanyDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [company, setCompany] = useState<CompanyWithProcess | null>(null);
-  const [roundStats, setRoundStats] = useState<RoundStats[]>([]);
   const [loading, setLoading] = useState(true);
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     if (!id) return;
-    const companyId = parseInt(id);
-    Promise.all([
-      companyService.getCompanyById(companyId),
-      companyService.getRoundStats(companyId),
-    ])
-      .then(([comp, stats]) => {
-        setCompany(comp);
-        setRoundStats(stats);
-      })
+    studentService.getSavedCompanyIds().then(ids => setSaved(ids.includes(parseInt(id)))).catch(() => {});
+    companyService.getCompanyById(parseInt(id))
+      .then(setCompany)
+      .catch(() => setCompany(null))
       .finally(() => setLoading(false));
   }, [id]);
+
+  // Optimistic toggle; roll back if the server refuses
+  const toggleSaved = () => {
+    if (!company) return;
+    const next = !saved;
+    setSaved(next);
+    studentService.setCompanySaved(company.id, next).catch(() => setSaved(!next));
+  };
 
   if (loading) {
     return (
       <div className="space-y-6">
-        <div className="h-48 rounded-2xl shimmer" />
+        <div className="h-48 rounded-lg shimmer" />
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="h-96 rounded-2xl shimmer" />
-          <div className="h-96 rounded-2xl shimmer" />
+          <div className="h-96 rounded-lg shimmer" />
+          <div className="h-96 rounded-lg shimmer" />
         </div>
       </div>
     );
@@ -53,13 +56,6 @@ export default function CompanyDetail() {
     );
   }
 
-  const sectorColors: Record<string, string> = {
-    Product: 'from-primary-500 to-violet-600',
-    Service: 'from-emerald-500 to-teal-600',
-    Trading: 'from-amber-500 to-orange-600',
-    Consulting: 'from-cyan-500 to-blue-600',
-  };
-
   return (
     <div className="space-y-6 animate-fade-in">
       {/* Back button */}
@@ -73,18 +69,14 @@ export default function CompanyDetail() {
       </button>
 
       {/* Company Header */}
-      <div className="glass rounded-2xl p-6 border border-white/5 relative overflow-hidden">
-        {/* Background accent */}
-        <div className={`absolute top-0 right-0 w-64 h-64 bg-gradient-to-bl ${sectorColors[company.sector] || sectorColors.Product} opacity-5 rounded-bl-full`} />
+      <div className="glass rounded-lg p-6 border border-white/5 relative overflow-hidden">
 
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <div className={`w-16 h-16 rounded-2xl bg-gradient-to-br ${sectorColors[company.sector] || sectorColors.Product} flex items-center justify-center shadow-xl text-white text-2xl font-bold`}>
-              {company.name.charAt(0)}
-            </div>
+            <div className="w-16 h-16 shrink-0 rounded-md border border-surface-700 bg-surface-800 flex items-center justify-center font-mono text-2xl text-surface-100">{company.name.charAt(0)}</div>
             <div>
               <div className="flex items-center gap-3">
-                <h1 className="text-2xl font-bold text-white">{company.name}</h1>
+                <h1 className="text-xl font-semibold tracking-tight text-white">{company.name}</h1>
                 <Badge variant="sector" size="md">{company.sector}</Badge>
               </div>
               <div className="flex items-center gap-4 mt-1 text-sm text-surface-400">
@@ -98,11 +90,13 @@ export default function CompanyDetail() {
           </div>
 
           <button
-            onClick={() => setSaved(!saved)}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl border text-sm font-medium transition-all ${
+            onClick={toggleSaved}
+            aria-pressed={saved}
+            title={saved ? 'Saved: you will be notified about new experiences' : 'Save to get notified about new experiences'}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-full border text-sm font-medium transition-all ${
               saved
                 ? 'bg-primary-600/20 border-primary-500/30 text-primary-300'
-                : 'border-white/10 text-surface-300 hover:bg-surface-800'
+                : 'border-white/10 text-surface-300 hover:bg-white/[0.06]'
             }`}
             id="save-company"
           >
@@ -115,26 +109,26 @@ export default function CompanyDetail() {
         <div className="relative z-10 grid grid-cols-2 md:grid-cols-4 gap-4 mt-6 pt-6 border-t border-white/5">
           <div>
             <p className="text-xs text-surface-400 flex items-center gap-1"><Users className="w-3 h-3" />Applications</p>
-            <p className="text-xl font-bold text-white mt-0.5">{company.totalApplications}</p>
+            <p className="text-xl font-semibold text-white mt-0.5">{company.totalApplications}</p>
           </div>
           <div>
             <p className="text-xs text-surface-400 flex items-center gap-1"><Trophy className="w-3 h-3" />Offers</p>
-            <p className="text-xl font-bold text-white mt-0.5">{company.totalOffers}</p>
+            <p className="text-xl font-semibold text-white mt-0.5">{company.totalOffers}</p>
           </div>
           <div>
             <p className="text-xs text-surface-400 flex items-center gap-1"><TrendingUp className="w-3 h-3" />Success Rate</p>
-            <p className="text-xl font-bold text-white mt-0.5">{company.avgSuccessRate}%</p>
+            <p className="text-xl font-semibold text-white mt-0.5">{company.avgSuccessRate}%</p>
           </div>
           <div>
             <p className="text-xs text-surface-400">Avg CTC</p>
-            <p className="text-xl font-bold text-gradient mt-0.5">{company.avgCtcRange}</p>
+            <p className="text-xl font-semibold text-gradient mt-0.5">{company.avgCtcRange}</p>
           </div>
         </div>
 
         {/* Roles */}
         <div className="relative z-10 flex flex-wrap gap-2 mt-4">
           {company.typicalRoles.map((role) => (
-            <span key={role} className="text-xs px-3 py-1 bg-surface-800/60 rounded-lg text-surface-300 border border-white/5">
+            <span key={role} className="text-xs px-3 py-1 bg-white/[0.05] rounded-lg text-surface-300 border border-white/5">
               {role}
             </span>
           ))}
@@ -151,18 +145,18 @@ export default function CompanyDetail() {
               verifiedCount={company.currentProcess.verifiedCount}
             />
           ) : (
-            <div className="glass rounded-2xl p-8 border border-white/5 text-center">
-              <p className="text-surface-400">No process data available yet</p>
+            <div className="glass rounded-lg p-8 border border-white/5 text-center">
+              <p className="text-surface-400">No rounds logged yet. The process appears here once students log their interviews.</p>
             </div>
           )}
         </div>
 
         {/* Right — Round Stats Chart */}
         <div>
-          {roundStats.length > 0 ? (
-            <SuccessRateChart data={roundStats} title="Round-by-Round Elimination Rates" />
+          {company.roundStats.length > 0 ? (
+            <SuccessRateChart data={company.roundStats} title="Round-by-Round Elimination Rates" />
           ) : (
-            <div className="glass rounded-2xl p-8 border border-white/5 text-center">
+            <div className="glass rounded-lg p-8 border border-white/5 text-center">
               <p className="text-surface-400">Not enough data for statistics yet</p>
             </div>
           )}
@@ -184,7 +178,7 @@ export default function CompanyDetail() {
             ))}
           </div>
         ) : (
-          <div className="glass rounded-2xl p-8 border border-white/5 text-center">
+          <div className="glass rounded-lg p-8 border border-white/5 text-center">
             <p className="text-surface-400">No experiences logged yet. Be the first!</p>
           </div>
         )}

@@ -3,7 +3,7 @@ import { RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Responsi
 interface SkillDataPoint {
   subject: string;
   you: number;
-  target: number;
+  target?: number;
   fullMark: number;
 }
 
@@ -14,40 +14,40 @@ interface SkillRadarProps {
 
 export default function SkillRadar({ data, title }: SkillRadarProps) {
   return (
-    <div className="glass rounded-2xl p-5 border border-white/5">
-      {title && <h3 className="text-md font-semibold text-white mb-4">{title}</h3>}
+    <div className="glass rounded-lg p-5 border border-white/5">
+      {title && <h3 className="text-sm font-medium text-surface-100 mb-4">{title}</h3>}
       <div className="w-full min-h-[320px]">
         <ResponsiveContainer width="100%" height={320}>
         <RadarChart data={data} cx="50%" cy="50%" outerRadius="70%">
-          <PolarGrid stroke="rgba(255,255,255,0.08)" />
+          <PolarGrid stroke="#232326" />
           <PolarAngleAxis
             dataKey="subject"
-            tick={{ fill: '#b8b8d4', fontSize: 12 }}
+            tick={{ fill: '#a1a1a6', fontSize: 11, fontFamily: 'Geist Mono' }}
           />
           <PolarRadiusAxis
-            tick={{ fill: '#6b6b9e', fontSize: 10 }}
+            tick={{ fill: '#55555b', fontSize: 10, fontFamily: 'Geist Mono' }}
             axisLine={false}
             domain={[0, 10]}
           />
           <Radar
             name="Your Skills"
             dataKey="you"
-            stroke="#6366f1"
-            fill="#6366f1"
+            stroke="#7aa2ff"
+            fill="#7aa2ff"
             fillOpacity={0.25}
             strokeWidth={2}
           />
-          <Radar
+          {data.some(d => d.target != null) && <Radar
             name="Target (Successful Students)"
             dataKey="target"
-            stroke="#10b981"
-            fill="#10b981"
+            stroke="#4cc38a"
+            fill="#4cc38a"
             fillOpacity={0.1}
             strokeWidth={2}
             strokeDasharray="4 4"
-          />
+          />}
           <Legend
-            wrapperStyle={{ fontSize: '12px', color: '#9090b8' }}
+            wrapperStyle={{ fontSize: '12px', color: '#7c7c83' }}
           />
         </RadarChart>
       </ResponsiveContainer>

@@ -1,6 +1,7 @@
 import { ThumbsUp, Star, Shield, Calendar, ChevronDown, ChevronUp } from 'lucide-react';
 import { useState } from 'react';
 import Badge from '../common/Badge';
+import { experienceService } from '../../services/experienceService';
 import type { InterviewExperience } from '../../types';
 
 interface ExperienceCardProps {
@@ -15,10 +16,13 @@ export default function ExperienceCard({ experience, index = 0 }: ExperienceCard
 
   const handleLike = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!liked) {
-      setHelpfulCount(prev => prev + 1);
-      setLiked(true);
-    }
+    if (liked) return;
+    // Optimistic: show the vote now, take the server's count when it answers, undo if it fails
+    setLiked(true);
+    setHelpfulCount(prev => prev + 1);
+    experienceService.upvoteExperience(experience.id)
+      .then(r => setHelpfulCount(r.helpfulCount))
+      .catch(() => { setLiked(false); setHelpfulCount(prev => prev - 1); });
   };
 
   const renderStars = (rating: number) => {
@@ -35,7 +39,7 @@ export default function ExperienceCard({ experience, index = 0 }: ExperienceCard
 
   return (
     <div
-      className="glass rounded-xl p-5 card-hover animate-slide-up border border-white/5 hover:border-primary-500/20"
+      className="glass rounded-md p-5 card-hover animate-slide-up border border-white/5 hover:border-primary-500/20"
       style={{ animationDelay: `${index * 100}ms`, animationFillMode: 'both' }}
     >
       {/* Header */}
@@ -100,10 +104,10 @@ export default function ExperienceCard({ experience, index = 0 }: ExperienceCard
       <div className="flex items-center justify-between pt-3 border-t border-white/5">
         <button
           onClick={handleLike}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm transition-all ${
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm transition-all ${
             liked
               ? 'bg-primary-500/20 text-primary-300'
-              : 'hover:bg-surface-700/50 text-surface-400 hover:text-surface-200'
+              : 'hover:bg-white/[0.08] text-surface-400 hover:text-surface-200'
           }`}
           id={`upvote-exp-${experience.id}`}
         >

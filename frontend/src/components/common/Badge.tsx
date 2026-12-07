@@ -4,25 +4,28 @@ interface BadgeProps {
   size?: 'sm' | 'md';
 }
 
+const DOT: Record<BadgeProps['variant'], string> = {
+  selected: 'bg-success-400',
+  passed: 'bg-success-400',
+  rejected: 'bg-danger-400',
+  failed: 'bg-danger-400',
+  'in-progress': 'bg-warning-400',
+  pending: 'bg-warning-400',
+  withdrew: 'bg-surface-500',
+  verified: 'bg-primary-400',
+  sector: '',
+};
+
+// Status = dot + label on a hairline pill. Sector tags get no dot.
 export default function Badge({ variant, children, size = 'sm' }: BadgeProps) {
-  const baseClasses = `inline-flex items-center font-medium rounded-full ${
-    size === 'sm' ? 'px-2.5 py-0.5 text-xs' : 'px-3 py-1 text-sm'
-  }`;
-
-  const variantClasses: Record<string, string> = {
-    selected: 'badge-selected',
-    passed: 'badge-selected',
-    rejected: 'badge-rejected',
-    failed: 'badge-rejected',
-    'in-progress': 'badge-in-progress',
-    pending: 'badge-in-progress',
-    withdrew: 'badge-withdrew',
-    verified: 'bg-accent-500/15 text-accent-400 border border-accent-500/30',
-    sector: 'bg-surface-700/50 text-surface-200 border border-surface-600/50',
-  };
-
+  const dot = DOT[variant] ?? '';
   return (
-    <span className={`${baseClasses} ${variantClasses[variant] || variantClasses.sector}`}>
+    <span
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 bg-white/[0.04] text-surface-200 ${
+        size === 'sm' ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-0.5 text-xs'
+      }`}
+    >
+      {dot && <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />}
       {children}
     </span>
   );

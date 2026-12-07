@@ -1,105 +1,62 @@
-import { NavLink } from 'react-router-dom';
-import {
-  LayoutDashboard,
-  Building2,
-  PenSquare,
-  UserCircle,
-  BarChart3,
-  ChevronLeft,
-  Sparkles,
-  Shield,
-} from 'lucide-react';
-import { useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { LayoutDashboard, Building2, PenSquare, UserCircle, BarChart3 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
+import TrackMark from '../brand/TrackMark';
+import { visibleAdminTabs } from '../admin/adminTabs';
 
-const studentNavItems = [
-  { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
+const studentItems = [
+  { to: '/dashboard', icon: LayoutDashboard, label: 'Overview' },
   { to: '/companies', icon: Building2, label: 'Companies' },
-  { to: '/log-experience', icon: PenSquare, label: 'Log Experience' },
   { to: '/analytics', icon: BarChart3, label: 'Analytics' },
+  { to: '/log-experience', icon: PenSquare, label: 'Log experience' },
   { to: '/profile', icon: UserCircle, label: 'Profile' },
 ];
 
-const adminNavItems = [
-  { to: '/admin', icon: Shield, label: 'Admin Panel' },
-  { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
-  { to: '/companies', icon: Building2, label: 'Companies' },
-  { to: '/log-experience', icon: PenSquare, label: 'Log Experience' },
-  { to: '/analytics', icon: BarChart3, label: 'Analytics' },
-  { to: '/profile', icon: UserCircle, label: 'Profile' },
-];
+const itemClass = (active: boolean) =>
+  `group relative flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
+    active
+      ? 'bg-surface-100 text-surface-950 shadow-[0_4px_14px_-4px_rgba(255,255,255,0.35)]'
+      : 'text-surface-300 hover:bg-white/10 hover:text-surface-100'
+  }`;
 
+// Floating glass rail: vertical pill on the left from md up, bottom tab pill on phones.
+// Students get the app; admins get only the console sections their level allows.
 export default function Sidebar() {
-  const [collapsed, setCollapsed] = useState(false);
-  const { user } = useAuth();
+  const { isAdmin, adminLevel, hasPermission } = useAuth();
+  const { pathname, search } = useLocation();
 
-  const isAdmin = !!(user?.adminLevel || user?.role === 'ADMIN');
-  const navItems = isAdmin ? adminNavItems : studentNavItems;
+  const items = isAdmin
+    ? (() => {
+        const tabs = visibleAdminTabs(adminLevel, hasPermission);
+        const current = new URLSearchParams(search).get('tab') ?? tabs[0]?.id;
+        return tabs.map(t => ({ to: `/admin?tab=${t.id}`, icon: t.icon, label: t.label, active: t.id === current }));
+      })()
+    : studentItems.map(i => ({ ...i, active: pathname === i.to || pathname.startsWith(i.to + '/') }));
 
   return (
-    <aside
-      className={`${
-        collapsed ? 'w-[72px]' : 'w-64'
-      } h-full min-h-screen glass-strong border-r border-white/5 flex flex-col transition-all duration-300 sticky top-0 z-50`}
+    <nav
+      aria-label={isAdmin ? 'Admin console' : 'Main'}
+      className="glass-strong !rounded-full fixed bottom-3 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 p-1.5 md:bottom-auto md:left-4 md:top-1/2 md:-translate-y-1/2 md:translate-x-0 md:flex-col"
     >
-      {/* Logo & Brand */}
-      <div className="h-16 flex items-center px-4 border-b border-white/5">
-        <div className="flex items-center gap-3 overflow-hidden">
-          <div className="min-w-[36px] h-9 rounded-lg bg-primary-500 flex items-center justify-center">
-            <Sparkles className="w-5 h-5 text-white" />
-          </div>
-          {!collapsed && (
-            <div className="animate-fade-in">
-              <h1 className="text-lg font-bold text-gradient">MyTrackify</h1>
-              <p className="text-[10px] text-surface-400 -mt-0.5">Placement Intelligence</p>
-            </div>
-          )}
-        </div>
+      <div className="hidden h-10 w-10 items-center justify-center md:flex">
+        <TrackMark className={`h-5 w-5 ${isAdmin ? 'text-warning-400' : 'text-primary-400'}`} />
       </div>
-
-      {/* Admin Badge */}
-      {isAdmin && !collapsed && (
-        <div className="mx-3 mt-3 px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/15 flex items-center gap-2">
-          <Shield className="w-3.5 h-3.5 text-amber-400" />
-          <span className="text-xs font-medium text-amber-400">Admin Mode</span>
-        </div>
-      )}
-
-      {/* Nav Items */}
-      <nav className="flex-1 py-4 px-3 space-y-1">
-        {navItems.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.to === '/admin'}
-            className={({ isActive }) =>
-              `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 group
-              ${isActive
-                ? item.to === '/admin'
-                  ? 'bg-amber-500/15 text-amber-300'
-                  : 'bg-primary-600/20 text-primary-300 glow-primary'
-                : 'text-surface-300 hover:bg-surface-800 hover:text-surface-100'
-              }`
-            }
-            id={`nav-${item.label.toLowerCase().replace(' ', '-')}`}
-          >
-            <item.icon className={`w-5 h-5 min-w-[20px] transition-transform group-hover:scale-110`} />
-            {!collapsed && <span className="animate-fade-in">{item.label}</span>}
-          </NavLink>
-        ))}
-      </nav>
-
-      {/* Collapse Button */}
-      <div className="p-3 border-t border-white/5">
-        <button
-          onClick={() => setCollapsed(!collapsed)}
-          className="flex items-center justify-center w-full p-2 rounded-xl hover:bg-surface-800 transition-colors text-surface-400 hover:text-surface-200"
-          id="sidebar-collapse-btn"
-          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+      {items.map((item) => (
+        // Plain Link with computed active: admin items share /admin and differ by ?tab=, which NavLink ignores
+        <Link
+          key={item.to}
+          to={item.to}
+          aria-label={item.label}
+          id={`nav-${item.label.toLowerCase().replace(/ /g, '-')}`}
+          className={itemClass(item.active)}
+          aria-current={item.active ? 'page' : undefined}
         >
-          <ChevronLeft className={`w-5 h-5 transition-transform duration-300 ${collapsed ? 'rotate-180' : ''}`} />
-        </button>
-      </div>
-    </aside>
+          <item.icon className="h-[18px] w-[18px]" strokeWidth={1.9} />
+          <span className="glass-strong glass-menu pointer-events-none absolute left-full ml-3 hidden whitespace-nowrap !rounded-lg px-2.5 py-1 text-xs text-surface-100 opacity-0 transition-opacity group-hover:opacity-100 md:block">
+            {item.label}
+          </span>
+        </Link>
+      ))}
+    </nav>
   );
 }

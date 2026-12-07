@@ -1,38 +1,32 @@
 package com.mytrackify.controller;
 
 import com.mytrackify.dto.response.ApiResponse;
+import com.mytrackify.dto.response.StudentViews.DashboardView;
+import com.mytrackify.dto.response.StudentViews.ReadinessView;
+import com.mytrackify.entity.Student;
+import com.mytrackify.service.InsightsService;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-import java.util.Map;
 
-/**
- * Currently returns stub data; will be connected to AnalyticsEngine service.
- */
 @RestController
 @RequestMapping("/api/v1/analytics")
 public class AnalyticsController {
 
+    private final InsightsService insightsService;
+
+    public AnalyticsController(InsightsService insightsService) {
+        this.insightsService = insightsService;
+    }
+
     @GetMapping("/readiness")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> getReadiness(
-            @RequestParam Long companyId) {
-        // Stub response — will be implemented with MatchingService + AnalyticsEngine
-        Map<String, Object> readiness = Map.of(
-                "companyId", companyId,
-                "message", "Analytics engine not yet connected to database",
-                "status", "PENDING"
-        );
-        return ResponseEntity.ok(ApiResponse.success(readiness));
+    public ResponseEntity<ApiResponse<ReadinessView>> getReadiness(
+            @AuthenticationPrincipal Student student, @RequestParam Long companyId) {
+        return ResponseEntity.ok(ApiResponse.success(insightsService.getReadiness(student.getId(), companyId)));
     }
 
     @GetMapping("/dashboard")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> getDashboardStats() {
-        // Stub response
-        Map<String, Object> stats = Map.of(
-                "totalApplications", 0,
-                "totalOffers", 0,
-                "successRate", 0.0,
-                "message", "Connect database to see real statistics"
-        );
-        return ResponseEntity.ok(ApiResponse.success(stats));
+    public ResponseEntity<ApiResponse<DashboardView>> getDashboardStats(@AuthenticationPrincipal Student student) {
+        return ResponseEntity.ok(ApiResponse.success(insightsService.getDashboard(student.getId())));
     }
 }

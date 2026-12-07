@@ -2,6 +2,10 @@ package com.mytrackify.controller;
 
 import com.mytrackify.dto.request.LogExperienceRequest;
 import com.mytrackify.dto.response.ApiResponse;
+import com.mytrackify.dto.response.StudentViews.JourneyView;
+import com.mytrackify.service.InsightsService;
+import java.util.List;
+import java.util.Map;
 import com.mytrackify.entity.ApplicationJourney;
 import com.mytrackify.entity.Student;
 import com.mytrackify.service.InterviewService;
@@ -16,9 +20,11 @@ import org.springframework.web.bind.annotation.*;
 public class ExperienceController {
 
     private final InterviewService interviewService;
+    private final InsightsService insightsService;
 
-    public ExperienceController(InterviewService interviewService) {
+    public ExperienceController(InterviewService interviewService, InsightsService insightsService) {
         this.interviewService = interviewService;
+        this.insightsService = insightsService;
     }
 
     @PostMapping
@@ -29,5 +35,16 @@ public class ExperienceController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("Experience logged successfully",
                         "Thank you for sharing your interview experience!"));
+    }
+
+    /** The signed-in student's own application journeys, newest first. */
+    @GetMapping("/mine")
+    public ResponseEntity<ApiResponse<List<JourneyView>>> mine(@AuthenticationPrincipal Student student) {
+        return ResponseEntity.ok(ApiResponse.success(insightsService.getMyJourneys(student.getId())));
+    }
+
+    @PostMapping("/{id}/helpful")
+    public ResponseEntity<ApiResponse<Map<String, Integer>>> helpful(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(Map.of("helpfulCount", interviewService.markHelpful(id))));
     }
 }

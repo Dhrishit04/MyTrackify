@@ -1,78 +1,78 @@
-import type { Company, CompanyWithProcess, InterviewExperience, CompanyFilters, RoundStats } from '../types';
-import { companies, interviewProcesses, interviewExperiences, companyRoundStats } from './mockData';
+import api from './api';
+import type { Company, CompanyWithProcess, CompanyFilters, InterviewExperience, RoundStats } from '../types';
 
-const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+// The API stores typical roles as "SDE,PM"; the UI wants a list.
+type ApiCompany = Omit<Company, 'typicalRoles' | 'avgSuccessRate'> & { typicalRoles: string | null; avgSuccessRate: number | null };
+const toCompany = (c: ApiCompany): Company => ({
+  ...c,
+  typicalRoles: c.typicalRoles ? c.typicalRoles.split(',').map(r => r.trim()).filter(Boolean) : [],
+  avgSuccessRate: c.avgSuccessRate ?? 0,
+});
+
+/** Case-insensitive match on name, sector or any typical role. */
+export const matchesCompany = (c: Company, q: string) => {
+  const needle = q.trim().toLowerCase();
+  return c.name.toLowerCase().includes(needle)
+    || !!c.sector?.toLowerCase().includes(needle)
+    || c.typicalRoles.some(r => r.toLowerCase().includes(needle));
+};
 
 export const companyService = {
+  // ponytail: one campus has tens of companies, so fetch them all and filter/sort here;
+  // move search/sort to the API's query params if the list grows past a few hundred.
   async getCompanies(filters?: CompanyFilters): Promise<Company[]> {
-    await delay(500);
-    let result = [...companies];
+    const res = await api.get('/companies', { params: { size: 100 } });
+    let result: Company[] = (res.data.data as ApiCompany[]).map(toCompany);
 
     if (filters?.search) {
-      const search = filters.search.toLowerCase();
-      result = result.filter(c =>
-        c.name.toLowerCase().includes(search) ||
-        c.sector.toLowerCase().includes(search)
-      );
+      const q = filters.search.toLowerCase();
+      result = result.filter(c => matchesCompany(c, q));
     }
-
     if (filters?.sector && filters.sector !== 'all') {
       result = result.filter(c => c.sector === filters.sector);
     }
-
     if (filters?.sortBy) {
       result.sort((a, b) => {
-        let comparison = 0;
+        let cmp = 0;
         switch (filters.sortBy) {
-          case 'name': comparison = a.name.localeCompare(b.name); break;
-          case 'successRate': comparison = a.avgSuccessRate - b.avgSuccessRate; break;
-          case 'totalApplications': comparison = a.totalApplications - b.totalApplications; break;
-          default: comparison = 0;
+          case 'name': cmp = a.name.localeCompare(b.name); break;
+          case 'successRate': cmp = a.avgSuccessRate - b.avgSuccessRate; break;
+          case 'totalApplications': cmp = a.totalApplications - b.totalApplications; break;
         }
-        return filters.sortOrder === 'desc' ? -comparison : comparison;
+        return filters.sortOrder === 'desc' ? -cmp : cmp;
       });
     }
-
     return result;
   },
 
   async getCompanyById(id: number): Promise<CompanyWithProcess> {
-    await delay(400);
-    const company = companies.find(c => c.id === id);
-    if (!company) throw new Error('Company not found');
-
-    const process = interviewProcesses.find(p => p.companyId === id && p.isCurrent) || null;
-    const experiences = interviewExperiences.filter(e => e.companyName === company.name);
-
+    const [company, experiences, roundStats] = await Promise.all([
+      api.get(`/companies/${id}`),
+      api.get(`/companies/${id}/experiences`),
+      api.get(`/companies/${id}/round-stats`),
+    ]);
+    const stats: RoundStats[] = roundStats.data.data;
     return {
-      ...company,
-      currentProcess: process,
-      recentExperiences: experiences,
+      ...toCompany(company.data.data),
+      recentExperiences: experiences.data.data as InterviewExperience[],
+      roundStats: stats,
+      // The process is what students actually went through, built from their logged rounds
+      currentProcess: stats.length === 0 ? null : {
+        id,
+        companyId: id,
+        academicYear: '',
+        semester: '',
+        rounds: stats.map(r => ({
+          roundNumber: r.roundNumber,
+          roundType: r.roundType,
+          topics: r.topTopics,
+          durationMinutes: 0,
+          avgEliminationRate: r.eliminationRate,
+        })),
+        verifiedCount: stats[0].totalAttempts,
+        lastVerifiedAt: null,
+        isCurrent: true,
+      },
     };
-  },
-
-  async getCompanyExperiences(companyId: number, page = 1, pageSize = 10): Promise<{
-    experiences: InterviewExperience[];
-    total: number;
-    hasMore: boolean;
-  }> {
-    await delay(300);
-    const company = companies.find(c => c.id === companyId);
-    if (!company) throw new Error('Company not found');
-
-    const allExperiences = interviewExperiences.filter(e => e.companyName === company.name);
-    const start = (page - 1) * pageSize;
-    const paged = allExperiences.slice(start, start + pageSize);
-
-    return {
-      experiences: paged,
-      total: allExperiences.length,
-      hasMore: start + pageSize < allExperiences.length,
-    };
-  },
-
-  async getRoundStats(companyId: number): Promise<RoundStats[]> {
-    await delay(300);
-    return companyRoundStats[companyId] || [];
   },
 };

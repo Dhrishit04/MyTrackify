@@ -78,6 +78,10 @@ public class Student {
     @Column(length = 20)
     private String role = "STUDENT"; // STUDENT, ADMIN, TPO
 
+    /** Notifications created after this are unread. */
+    @Column(name = "notifications_seen_at")
+    private LocalDateTime notificationsSeenAt;
+
     @PrePersist
     protected void onCreate() {
         this.createdAt = LocalDateTime.now();

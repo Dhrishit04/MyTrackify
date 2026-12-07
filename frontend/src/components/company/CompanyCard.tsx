@@ -1,44 +1,33 @@
 import { useNavigate } from 'react-router-dom';
-import { Building2, Users, Trophy, TrendingUp, ArrowRight } from 'lucide-react';
+import { Users, Trophy, TrendingUp, ArrowRight, Bookmark } from 'lucide-react';
 import Badge from '../common/Badge';
 import type { Company } from '../../types';
 
 interface CompanyCardProps {
   company: Company;
   index: number;
+  saved?: boolean;
 }
 
-export default function CompanyCard({ company, index }: CompanyCardProps) {
+export default function CompanyCard({ company, index, saved = false }: CompanyCardProps) {
   const navigate = useNavigate();
-
-  const sectorColors: Record<string, string> = {
-    Product: 'from-primary-500 to-violet-600',
-    Service: 'from-emerald-500 to-teal-600',
-    Trading: 'from-amber-500 to-orange-600',
-    Consulting: 'from-cyan-500 to-blue-600',
-  };
-
-  const gradientClass = sectorColors[company.sector] || sectorColors.Product;
 
   return (
     <div
       onClick={() => navigate(`/companies/${company.id}`)}
-      className="group relative overflow-hidden rounded-2xl bg-gradient-card border border-white/5 p-6 cursor-pointer card-hover animate-slide-up min-h-[280px] flex flex-col"
+      className="group relative overflow-hidden rounded-lg bg-gradient-card border border-white/5 p-6 cursor-pointer card-hover animate-slide-up min-h-[280px] flex flex-col"
       style={{ animationDelay: `${index * 80}ms`, animationFillMode: 'both' }}
       id={`company-card-${company.id}`}
     >
-      {/* Background gradient accent */}
-      <div className={`absolute top-0 right-0 w-32 h-32 bg-gradient-to-bl ${gradientClass} opacity-5 rounded-bl-full group-hover:opacity-10 transition-opacity`} />
 
       {/* Header */}
       <div className="flex items-start justify-between mb-4 flex-shrink-0">
         <div className="flex items-center gap-3 min-w-0 flex-1">
-          <div className={`w-11 h-11 rounded-xl bg-gradient-to-br ${gradientClass} flex items-center justify-center shadow-lg flex-shrink-0`}>
-            <Building2 className="w-5 h-5 text-white" />
-          </div>
+          <div className="w-11 h-11 shrink-0 rounded-md border border-surface-700 bg-surface-800 flex items-center justify-center font-mono text-sm text-surface-100">{company.name.charAt(0)}</div>
           <div className="min-w-0">
-            <h3 className="text-lg font-semibold text-white group-hover:text-primary-300 transition-colors truncate">
+            <h3 className="flex items-center gap-1.5 text-lg font-semibold text-white group-hover:text-white transition-colors truncate">
               {company.name}
+              {saved && <Bookmark className="h-3.5 w-3.5 shrink-0 fill-current text-primary-300" aria-label="Saved" />}
             </h3>
             <p className="text-xs text-surface-400 truncate">{company.headquartersLocation}</p>
           </div>
@@ -71,11 +60,11 @@ export default function CompanyCard({ company, index }: CompanyCardProps) {
             <TrendingUp className="w-3 h-3 flex-shrink-0" />
             Success Rate
           </span>
-          <span className="text-sm font-bold text-white flex-shrink-0">{company.avgSuccessRate}%</span>
+          <span className="text-sm font-semibold text-white flex-shrink-0">{company.avgSuccessRate}%</span>
         </div>
         <div className="h-2 bg-surface-800 rounded-full overflow-hidden">
           <div
-            className={`h-full bg-gradient-to-r ${gradientClass} rounded-full transition-all duration-1000 ease-out`}
+            className="h-full rounded-full bg-primary-400 transition-all duration-700 ease-out"
             style={{ width: `${Math.min(company.avgSuccessRate, 100)}%` }}
           />
         </div>

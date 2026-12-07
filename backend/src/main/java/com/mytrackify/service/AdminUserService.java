@@ -12,6 +12,7 @@ import com.mytrackify.entity.InterviewProcess;
 import com.mytrackify.entity.Student;
 import com.mytrackify.enums.AdminAction;
 import com.mytrackify.enums.AdminLevel;
+import com.mytrackify.exception.ForbiddenException;
 import com.mytrackify.exception.ResourceNotFoundException;
 import com.mytrackify.repository.AdminAuditLogRepository;
 import com.mytrackify.repository.AdminRoleRepository;
@@ -44,6 +45,7 @@ public class AdminUserService {
     private final AuditService auditService;
     private final InterviewService interviewService;
     private final CompanyRepository companyRepository;
+    private final NotificationService notificationService;
 
     public AdminUserService(AdminUserRepository adminUserRepository,
                             AdminRoleRepository adminRoleRepository,
@@ -53,7 +55,8 @@ public class AdminUserService {
                             AdminAuditLogRepository auditLogRepository,
                             AuditService auditService,
                             InterviewService interviewService,
-                            CompanyRepository companyRepository) {
+                            CompanyRepository companyRepository,
+                            NotificationService notificationService) {
         this.adminUserRepository = adminUserRepository;
         this.adminRoleRepository = adminRoleRepository;
         this.studentRepository = studentRepository;
@@ -63,6 +66,7 @@ public class AdminUserService {
         this.auditService = auditService;
         this.interviewService = interviewService;
         this.companyRepository = companyRepository;
+        this.notificationService = notificationService;
     }
 
     public List<AdminUserSummary> getAllAdmins() {
@@ -138,6 +142,10 @@ public class AdminUserService {
 
     @Transactional
     public AdminUserSummary revokeRole(Long userId, String reason, AdminUser by) {
+        // An admin revoking themselves can lock the system out (e.g. the only SYSTEM_ADMIN).
+        if (by != null && by.getStudent() != null && userId.equals(by.getStudent().getId())) {
+            throw new ForbiddenException("You can't revoke your own admin role");
+        }
         AdminUser adminUser = adminUserRepository.findByStudentId(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("No admin role assigned to student: " + userId));
 
@@ -240,6 +248,7 @@ public class AdminUserService {
     }
 
     public Map<String, Object> sendNotification(AdminUser admin, String recipientGroup, String message) {
+        notificationService.broadcast(recipientGroup, message);
         auditService.logNotificationSent(admin, recipientGroup, message);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("status", "ACCEPTED");

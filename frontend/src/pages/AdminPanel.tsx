@@ -3,49 +3,41 @@ import { useAuth } from '../hooks/useAuth';
 import {
   Users, Building2, FileText, TrendingUp, Search,
   Shield, Activity, AlertTriangle, CheckCircle2, XCircle, RefreshCw,
-  UserCog, ClipboardList, Bell, Flag, Eye, Plus,
+  UserCog, Bell, Flag, Eye, Plus,
 } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { adminService } from '../services/adminService';
+import { visibleAdminTabs, type AdminTab } from '../components/admin/adminTabs';
+import Select from '../components/common/Select';
+
 import type {
   AdminDashboardStats, AdminUserSummary, Company,
   StudentProfile, AuditLogEntry, AdminLevel,
   PlacementReport, PlacementCompanyStat, ModerationQueueItem, ApiError,
 } from '../types';
 
-type Tab = 'overview' | 'students' | 'companies' | 'experiences' | 'users' | 'audit' | 'notifications';
+const GROUP_OPTIONS = [
+  { value: 'ALL', label: 'All students' },
+  { value: 'BATCH_2025', label: 'Batch 2025' },
+  { value: 'BATCH_2026', label: 'Batch 2026' },
+];
 
 function getErrorMessage(e: unknown, fallback: string): string {
   if (e && typeof e === 'object') {
     const err = e as ApiError;
     if (err.response?.data?.message) return err.response.data.message;
+    // No response at all: backend down or unreachable (axios reports this as "Network Error")
+    // No response, or the nginx proxy answering 502-504 for a backend that's down
+    const status = err.response?.status ?? 0;
+    if (!err.response || (status >= 502 && status <= 504)) return "Can't reach the server. Make sure the backend is running, then retry.";
+    if (err.response.status === 403) return "You don't have permission to do that.";
     if (err.message) return err.message;
   }
   return fallback;
 }
 
-interface TabDef {
-  id: Tab;
-  label: string;
-  icon: typeof Activity;
-  /** Minimum admin level required to see this tab. */
-  minLevel: AdminLevel;
-  /** Specific permission, if any. */
-  permission?: string;
-}
-
-const ALL_TABS: TabDef[] = [
-  { id: 'overview', label: 'Overview', icon: Activity, minLevel: 'MODERATOR' },
-  { id: 'students', label: 'Students', icon: Users, minLevel: 'DIRECTOR', permission: 'USER:READ' },
-  { id: 'companies', label: 'Companies', icon: Building2, minLevel: 'DIRECTOR', permission: 'COMPANY:READ' },
-  { id: 'experiences', label: 'Experiences', icon: FileText, minLevel: 'MODERATOR' },
-  { id: 'users', label: 'Admin Users', icon: UserCog, minLevel: 'SYSTEM_ADMIN' },
-  { id: 'audit', label: 'Audit Logs', icon: ClipboardList, minLevel: 'DIRECTOR', permission: 'AUDIT:READ' },
-  { id: 'notifications', label: 'Notify', icon: Bell, minLevel: 'ASSOCIATE', permission: 'NOTIFICATION:SEND' },
-];
-
 export default function AdminPanel() {
-  const { user, adminLevel, hasPermission, isAdmin } = useAuth();
-  const [activeTab, setActiveTab] = useState<Tab>('overview');
+  const { user, adminLevel, hasPermission } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
 
@@ -87,31 +79,27 @@ export default function AdminPanel() {
     }
   }, []);
 
-  // Redirect non-admins
-  useEffect(() => {
-    if (user && !isAdmin) {
-      window.location.href = '/dashboard';
-    }
-  }, [user, isAdmin]);
+  // Which section is open lives in the URL (?tab=), so the side rail can drive it.
+  // Non-admins never get here: AreaRoute sends them back to the student app.
+  const visibleTabs = visibleAdminTabs(adminLevel, hasPermission);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requested = searchParams.get('tab') as AdminTab | null;
+  const activeTab: AdminTab = visibleTabs.some(t => t.id === requested) ? requested! : (visibleTabs[0]?.id ?? 'overview');
 
-  // Filter tabs by role
-  const visibleTabs = ALL_TABS.filter(t => {
-    if (!adminLevel) return false;
-    // Map AdminLevel to numeric access level
-    const levelMap: Record<AdminLevel, number> = { SYSTEM_ADMIN: 100, DIRECTOR: 70, ASSOCIATE: 45, MODERATOR: 20 };
-    const userLevel = levelMap[adminLevel] ?? 0;
-    const minLevel = levelMap[t.minLevel] ?? 0;
-    if (userLevel < minLevel) return false;
-    if (t.permission && !hasPermission(t.permission)) return false;
-    return true;
-  });
+  const switchTab = useCallback((tab: AdminTab) => setSearchParams({ tab }), [setSearchParams]);
 
-  // Reset tab when switching
-  const switchTab = useCallback((tab: Tab) => {
-    setActiveTab(tab);
+  // Clear the search box when the section changes (adjust-state-on-change, no effect needed)
+  const [prevTab, setPrevTab] = useState(activeTab);
+  if (prevTab !== activeTab) {
+    setPrevTab(activeTab);
     setSearchQuery('');
-    setError(null);
-  }, []);
+  }
+
+  useEffect(() => {
+    if (!error) return;
+    const t = setTimeout(() => setError(null), 5000);
+    return () => clearTimeout(t);
+  }, [error]);
 
   // Fetch data per tab
   const fetchData = useCallback(async () => {
@@ -158,8 +146,6 @@ export default function AdminPanel() {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  if (!isAdmin) return null;
-
   const filteredStudents = students.filter(s =>
     s.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
     s.anonymizedId.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -185,7 +171,7 @@ export default function AdminPanel() {
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Shield className="w-5 h-5 text-amber-400" />
-            <h1 className="text-2xl font-bold text-white">Admin Panel</h1>
+            <h1 className="text-xl font-semibold tracking-tight text-white">Admin Panel</h1>
           </div>
           <p className="text-surface-400 text-sm">System management & oversight</p>
         </div>
@@ -196,32 +182,13 @@ export default function AdminPanel() {
         </div>
       </div>
 
-      {/* Tabs */}
-      {visibleTabs.length > 0 && (
-        <div className="flex items-center gap-1 p-1 rounded-xl bg-surface-900/50 border border-white/[0.06] w-fit overflow-x-auto">
-          {visibleTabs.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => switchTab(tab.id)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all whitespace-nowrap ${
-                activeTab === tab.id
-                  ? 'bg-primary-600/20 text-primary-300 shadow-sm'
-                  : 'text-surface-400 hover:text-surface-200 hover:bg-surface-800/50'
-              }`}
-            >
-              <tab.icon className="w-4 h-4" />
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Error banner */}
+      {/* Error toast: auto-dismisses (see effect above) */}
       {error && (
-        <div className="flex items-center gap-2 px-4 py-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
+        <div role="alert" className="fixed bottom-24 right-4 z-[100] flex max-w-sm items-center gap-3 rounded-full border border-red-500/25 bg-[#1a0b0b] px-4 py-2.5 text-sm text-red-300 shadow-2xl shadow-black/60 animate-slide-up md:bottom-6 md:right-6">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          {error}
-          <button onClick={fetchData} className="ml-auto text-red-300 hover:text-red-200 underline text-xs">Retry</button>
+          <span>{error}</span>
+          <button onClick={fetchData} className="shrink-0 text-xs text-red-200 underline hover:text-white">Retry</button>
+          <button onClick={() => setError(null)} aria-label="Dismiss" className="shrink-0 text-red-300/70 hover:text-white">✕</button>
         </div>
       )}
 
@@ -247,33 +214,33 @@ export default function AdminPanel() {
               { label: 'Active Users', value: stats.activeUsers, icon: Activity, color: 'text-cyan-400', bg: 'bg-cyan-500/10' },
               { label: 'Pending Verification', value: stats.pendingVerifications, icon: AlertTriangle, color: 'text-orange-400', bg: 'bg-orange-500/10' },
             ].map(({ label, value, icon: Icon, color, bg }) => (
-              <div key={label} className="rounded-xl border border-white/[0.06] bg-surface-900/50 p-5">
+              <div key={label} className="glass rounded-md p-5">
                 <div className="flex items-center justify-between mb-3">
                   <div className={`w-9 h-9 rounded-lg ${bg} flex items-center justify-center`}>
                     <Icon className={`w-4.5 h-4.5 ${color}`} />
                   </div>
                 </div>
-                <p className="text-2xl font-bold text-white">{value.toLocaleString()}</p>
+                <p className="text-2xl font-semibold text-white">{value.toLocaleString()}</p>
                 <p className="text-xs text-surface-400 mt-1">{label}</p>
               </div>
             ))}
           </div>
 
           {/* Quick Actions */}
-          <div className="rounded-xl border border-white/[0.06] bg-surface-900/50 p-6">
+          <div className="glass rounded-md p-6">
             <h3 className="text-sm font-semibold text-white mb-4">Quick Actions</h3>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               {[
-                { label: 'View Companies', icon: Building2, tab: 'companies' as Tab, minLevel: 'DIRECTOR' as AdminLevel },
-                { label: 'Manage Students', icon: Users, tab: 'students' as Tab, minLevel: 'DIRECTOR' as AdminLevel },
-                { label: 'Review Experiences', icon: Eye, tab: 'experiences' as Tab, minLevel: 'MODERATOR' as AdminLevel },
-                { label: 'Refresh Data', icon: RefreshCw, tab: null as Tab | null, minLevel: 'MODERATOR' as AdminLevel },
+                { label: 'View Companies', icon: Building2, tab: 'companies' as AdminTab, minLevel: 'DIRECTOR' as AdminLevel },
+                { label: 'Manage Students', icon: Users, tab: 'students' as AdminTab, minLevel: 'DIRECTOR' as AdminLevel },
+                { label: 'Review Experiences', icon: Eye, tab: 'experiences' as AdminTab, minLevel: 'MODERATOR' as AdminLevel },
+                { label: 'Refresh Data', icon: RefreshCw, tab: null as AdminTab | null, minLevel: 'MODERATOR' as AdminLevel },
               ].filter(a => {
                 const lv: Record<AdminLevel, number> = { SYSTEM_ADMIN: 100, DIRECTOR: 70, ASSOCIATE: 45, MODERATOR: 20 };
                 return adminLevel ? (lv[adminLevel] ?? 0) >= (lv[a.minLevel] ?? 0) : false;
               }).map(({ label, icon: Icon, tab }) => (
                 <button key={label} onClick={() => tab ? switchTab(tab) : fetchData()}
-                  className="flex items-center gap-3 p-3 rounded-lg border border-white/[0.06] bg-surface-800/30 hover:bg-surface-800/60 transition-colors text-sm text-surface-300 hover:text-white">
+                  className="flex items-center gap-3 p-3 rounded-lg border border-white/[0.06] bg-white/[0.03] hover:bg-white/[0.06] transition-colors text-sm text-surface-300 hover:text-white">
                   <Icon className="w-4 h-4 text-primary-400" />
                   {label}
                 </button>
@@ -283,7 +250,7 @@ export default function AdminPanel() {
 
           {/* Placement Chart */}
           {placementReport && placementReport.byCompany && placementReport.byCompany.length > 0 && (
-            <div className="rounded-xl border border-white/[0.06] bg-surface-900/50 p-6">
+            <div className="glass rounded-md p-6">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-sm font-semibold text-white">Placement Success Rate by Company</h3>
                 <span className="text-xs text-surface-400">Overall: {placementReport.successRate}%</span>
@@ -293,7 +260,7 @@ export default function AdminPanel() {
                   <div key={c.company} className="flex items-center gap-3">
                     <span className="text-xs text-surface-300 w-24 truncate text-right shrink-0">{c.company}</span>
                     <div className="flex-1 h-5 rounded-full bg-surface-800 overflow-hidden">
-                      <div className="h-full rounded-full bg-gradient-to-r from-primary-600 to-primary-400 transition-all"
+                      <div className="h-full rounded-full bg-primary-500 transition-all"
                         style={{ width: `${Math.min(c.successRate, 100)}%` }} />
                     </div>
                     <span className="text-xs text-surface-400 w-12 text-right shrink-0">{c.successRate}%</span>
@@ -317,10 +284,10 @@ export default function AdminPanel() {
                 className="input-dark w-full pl-10 pr-4 py-2.5 rounded-lg text-sm" />
             </div>
           </div>
-          <div className="rounded-xl border border-white/[0.06] overflow-x-auto">
+          <div className="rounded-md border border-white/[0.06] overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-surface-900/80 border-b border-white/[0.06]">
+                <tr className="bg-white/[0.03] border-b border-white/[0.06]">
                   <th className="text-left px-4 py-3 text-xs font-semibold text-surface-400 uppercase tracking-wider">Student</th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-surface-400 uppercase tracking-wider">Branch</th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-surface-400 uppercase tracking-wider">Year</th>
@@ -331,7 +298,7 @@ export default function AdminPanel() {
               </thead>
               <tbody>
                 {filteredStudents.map((s) => (
-                  <tr key={s.id} className="border-b border-white/[0.04] hover:bg-surface-800/30 transition-colors">
+                  <tr key={s.id} className="border-b border-white/[0.04] hover:bg-white/[0.06] transition-colors">
                     <td className="px-4 py-3">
                       <div>
                         <p className="text-surface-200 font-medium">{s.email}</p>
@@ -377,7 +344,7 @@ export default function AdminPanel() {
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {filteredCompanies.map((c) => (
-              <div key={c.id} className="rounded-xl border border-white/[0.06] bg-surface-900/50 p-5 hover:border-white/[0.1] transition-colors">
+              <div key={c.id} className="glass rounded-md p-5 hover:border-white/[0.1] transition-colors">
                 <div className="flex items-start justify-between mb-4">
                   <div>
                     <h3 className="text-base font-semibold text-white">{c.name}</h3>
@@ -385,16 +352,16 @@ export default function AdminPanel() {
                   </div>
                 </div>
                 <div className="grid grid-cols-3 gap-3">
-                  <div className="rounded-lg bg-surface-800/50 p-2.5 text-center">
-                    <p className="text-lg font-bold text-white">{c.totalApplications}</p>
+                  <div className="rounded-lg bg-white/[0.05] p-2.5 text-center">
+                    <p className="text-lg font-semibold text-white">{c.totalApplications}</p>
                     <p className="text-[10px] text-surface-500">Applications</p>
                   </div>
-                  <div className="rounded-lg bg-surface-800/50 p-2.5 text-center">
-                    <p className="text-lg font-bold text-emerald-400">{c.totalOffers}</p>
+                  <div className="rounded-lg bg-white/[0.05] p-2.5 text-center">
+                    <p className="text-lg font-semibold text-emerald-400">{c.totalOffers}</p>
                     <p className="text-[10px] text-surface-500">Offers</p>
                   </div>
-                  <div className="rounded-lg bg-surface-800/50 p-2.5 text-center">
-                    <p className="text-lg font-bold text-primary-400">{c.avgSuccessRate}%</p>
+                  <div className="rounded-lg bg-white/[0.05] p-2.5 text-center">
+                    <p className="text-lg font-semibold text-primary-400">{c.avgSuccessRate}%</p>
                     <p className="text-[10px] text-surface-500">Success Rate</p>
                   </div>
                 </div>
@@ -418,7 +385,7 @@ export default function AdminPanel() {
       {activeTab === 'users' && !loading && (
         <div className="space-y-4 animate-fade-in">
           {/* Assign Role Form */}
-          <div className="rounded-xl border border-white/[0.06] bg-surface-900/50 p-5">
+          <div className="glass rounded-md p-5">
             <h3 className="text-sm font-semibold text-white mb-3 flex items-center gap-2">
               <UserCog className="w-4 h-4 text-primary-400" /> Assign Admin Role
             </h3>
@@ -431,25 +398,21 @@ export default function AdminPanel() {
               </div>
               <div>
                 <label className="block text-xs text-surface-400 mb-1">Role</label>
-                <select value={assignLevel} onChange={e => setAssignLevel(e.target.value as AdminLevel)}
-                  className="input-dark rounded-lg text-sm px-3 py-2.5">
-                  <option value="MODERATOR">Moderator (20%)</option>
-                  <option value="ASSOCIATE">Associate (45%)</option>
-                  <option value="DIRECTOR">Director (70%)</option>
-                  <option value="SYSTEM_ADMIN">System Admin (100%)</option>
-                </select>
+                <Select value={assignLevel} onChange={v => setAssignLevel(v as AdminLevel)} aria-label="Role"
+                  className="text-sm px-3 py-2.5 min-w-[190px]" options={[
+                    { value: 'MODERATOR', label: 'Moderator (20%)' },
+                    { value: 'ASSOCIATE', label: 'Associate (45%)' },
+                    { value: 'DIRECTOR', label: 'Director (70%)' },
+                    { value: 'SYSTEM_ADMIN', label: 'System Admin (100%)' },
+                  ]} />
               </div>
               <div>
                 <label className="block text-xs text-surface-400 mb-1">Scope</label>
-                <select value={assignScope} onChange={e => setAssignScope(e.target.value)}
-                  className="input-dark rounded-lg text-sm px-3 py-2.5">
-                  <option value="ALL">ALL</option>
-                  <option value="BATCH_2025">Batch 2025</option>
-                  <option value="BATCH_2026">Batch 2026</option>
-                </select>
+                <Select value={assignScope} onChange={setAssignScope} aria-label="Scope"
+                  className="text-sm px-3 py-2.5 min-w-[150px]" options={GROUP_OPTIONS} />
               </div>
               <button onClick={handleAssignRole} disabled={!assignUserId}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-primary-600/20 text-primary-300 hover:bg-primary-600/30 disabled:opacity-40 transition-colors text-sm font-medium">
+                className="flex items-center gap-2 px-4 py-2.5 rounded-full bg-primary-600/20 text-primary-300 hover:bg-primary-600/30 disabled:opacity-40 transition-colors text-sm font-medium">
                 <Plus className="w-4 h-4" /> Assign
               </button>
             </div>
@@ -457,10 +420,10 @@ export default function AdminPanel() {
           </div>
 
           {/* Admin Users Table */}
-          <div className="rounded-xl border border-white/[0.06] overflow-x-auto">
+          <div className="rounded-md border border-white/[0.06] overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-surface-900/80 border-b border-white/[0.06]">
+                <tr className="bg-white/[0.03] border-b border-white/[0.06]">
                   <th className="text-left px-4 py-3 text-xs font-semibold text-surface-400 uppercase tracking-wider">User</th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-surface-400 uppercase tracking-wider">Level</th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-surface-400 uppercase tracking-wider">Access</th>
@@ -472,7 +435,7 @@ export default function AdminPanel() {
               </thead>
               <tbody>
                 {adminUsers.map((a) => (
-                  <tr key={a.id} className="border-b border-white/[0.04] hover:bg-surface-800/30 transition-colors">
+                  <tr key={a.id} className="border-b border-white/[0.04] hover:bg-white/[0.06] transition-colors">
                     <td className="px-4 py-3">
                       <p className="text-surface-200 font-medium">{a.email}</p>
                       <p className="text-xs text-surface-500 font-mono">{a.anonymizedId}</p>
@@ -491,9 +454,9 @@ export default function AdminPanel() {
                     </td>
                     <td className="px-4 py-3 text-surface-400 text-xs">{a.assignedAt?.split('T')[0]}</td>
                     <td className="px-4 py-3 text-right">
-                      {a.isActive && (
-                        <button onClick={() => handleRevokeRole(a.studentId)}
-                          className="p-1.5 rounded-md hover:bg-surface-700 text-surface-400 hover:text-red-400 transition-colors" title="Revoke">
+                      {a.isActive && a.studentId !== user?.id && (
+                        <button onClick={() => window.confirm(`Revoke ${a.level} role from ${a.email}?`) && handleRevokeRole(a.studentId)}
+                          className="p-1.5 rounded-full hover:bg-surface-700 text-surface-400 hover:text-red-400 transition-colors" title="Revoke">
                           <XCircle className="w-3.5 h-3.5" />
                         </button>
                       )}
@@ -510,10 +473,10 @@ export default function AdminPanel() {
       {/* ==================== AUDIT LOGS ==================== */}
       {activeTab === 'audit' && !loading && (
         <div className="space-y-4 animate-fade-in">
-          <div className="rounded-xl border border-white/[0.06] overflow-x-auto">
+          <div className="rounded-md border border-white/[0.06] overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-surface-900/80 border-b border-white/[0.06]">
+                <tr className="bg-white/[0.03] border-b border-white/[0.06]">
                   <th className="text-left px-4 py-3 text-xs font-semibold text-surface-400 uppercase tracking-wider">Action</th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-surface-400 uppercase tracking-wider">Admin</th>
                   <th className="text-left px-4 py-3 text-xs font-semibold text-surface-400 uppercase tracking-wider">Target</th>
@@ -523,7 +486,7 @@ export default function AdminPanel() {
               </thead>
               <tbody>
                 {auditLogs.map((log) => (
-                  <tr key={log.id} className="border-b border-white/[0.04] hover:bg-surface-800/30 transition-colors">
+                  <tr key={log.id} className="border-b border-white/[0.04] hover:bg-white/[0.06] transition-colors">
                     <td className="px-4 py-3">
                       <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-surface-700 text-surface-200">{log.action}</span>
                     </td>
@@ -609,10 +572,10 @@ function ModerationQueueTab() {
         <h3 className="text-sm font-semibold text-white">Moderation Queue</h3>
         <span className="text-xs text-surface-500">({queue.length} flagged)</span>
       </div>
-      <div className="rounded-xl border border-white/[0.06] overflow-x-auto">
+      <div className="rounded-md border border-white/[0.06] overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="bg-surface-900/80 border-b border-white/[0.06]">
+            <tr className="bg-white/[0.03] border-b border-white/[0.06]">
               <th className="text-left px-4 py-3 text-xs font-semibold text-surface-400 uppercase tracking-wider">ID</th>
               <th className="text-left px-4 py-3 text-xs font-semibold text-surface-400 uppercase tracking-wider">Reason</th>
               <th className="text-right px-4 py-3 text-xs font-semibold text-surface-400 uppercase tracking-wider">Actions</th>
@@ -620,20 +583,20 @@ function ModerationQueueTab() {
           </thead>
           <tbody>
             {queue.map((exp: ModerationQueueItem) => (
-              <tr key={exp.id} className="border-b border-white/[0.04] hover:bg-surface-800/30 transition-colors">
+              <tr key={exp.id} className="border-b border-white/[0.04] hover:bg-white/[0.06] transition-colors">
                 <td className="px-4 py-3 text-surface-200 font-mono text-xs">#{exp.id}</td>
                 <td className="px-4 py-3 text-surface-400 text-xs max-w-[300px] truncate">{exp.flagReason || 'Flagged'}</td>
                 <td className="px-4 py-3 text-right">
                   <div className="flex items-center justify-end gap-1">
                     {canVerify && (
                       <button onClick={() => handleVerify(exp.id)}
-                        className="p-1.5 rounded-md hover:bg-surface-700 text-surface-400 hover:text-emerald-400 transition-colors" title="Verify">
+                        className="p-1.5 rounded-full hover:bg-surface-700 text-surface-400 hover:text-emerald-400 transition-colors" title="Verify">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                       </button>
                     )}
                     {canFlag && (
                       <button onClick={() => handleFlag(exp.id)}
-                        className="p-1.5 rounded-md hover:bg-surface-700 text-surface-400 hover:text-red-400 transition-colors" title="Flag">
+                        className="p-1.5 rounded-full hover:bg-surface-700 text-surface-400 hover:text-red-400 transition-colors" title="Flag">
                         <Flag className="w-3.5 h-3.5" />
                       </button>
                     )}
@@ -651,38 +614,38 @@ function ModerationQueueTab() {
 
 /* ── Notifications Tab ── */
 function NotifyTab() {
-  const [group, setGroup] = useState('all');
+  const [group, setGroup] = useState('ALL');
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
 
   const handleSend = async () => {
     if (!message.trim()) return;
     setSending(true);
+    setSendError(null);
     try {
       await adminService.sendNotification({ recipientGroup: group, message: message.trim() });
       setSent(true);
       setMessage('');
       setTimeout(() => setSent(false), 3000);
-    } catch { /* ignore */ }
+    } catch (e) {
+      setSendError(getErrorMessage(e, 'Failed to send notification'));
+    }
     finally { setSending(false); }
   };
 
   return (
     <div className="max-w-lg space-y-4 animate-fade-in">
-      <div className="rounded-xl border border-white/[0.06] bg-surface-900/50 p-6">
+      <div className="glass rounded-md p-6">
         <h3 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
           <Bell className="w-4 h-4 text-primary-400" /> Send Notification
         </h3>
         <div className="space-y-3">
           <div>
             <label className="block text-xs text-surface-400 mb-1">Recipient Group</label>
-            <select value={group} onChange={e => setGroup(e.target.value)}
-              className="input-dark w-full rounded-lg text-sm px-3 py-2.5">
-              <option value="ALL">All Students</option>
-              <option value="BATCH_2025">Batch 2025</option>
-              <option value="BATCH_2026">Batch 2026</option>
-            </select>
+            <Select value={group} onChange={setGroup} aria-label="Recipient group"
+              className="w-full text-sm px-3 py-2.5" options={GROUP_OPTIONS} />
           </div>
           <div>
             <label className="block text-xs text-surface-400 mb-1">Message</label>
@@ -691,10 +654,11 @@ function NotifyTab() {
               placeholder="Type your announcement..." />
           </div>
           <button onClick={handleSend} disabled={sending || !message.trim()}
-            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-primary-600/20 text-primary-300 hover:bg-primary-600/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-sm font-medium">
+            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-primary-600/20 text-primary-300 hover:bg-primary-600/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors text-sm font-medium">
             {sending ? 'Sending...' : 'Send Notification'}
           </button>
-          {sent && <p className="text-xs text-emerald-400 text-center">✅ Notification sent (logged)</p>}
+          {sent && <p className="text-xs text-emerald-400 text-center">Sent. Students in this group will see it under the bell.</p>}
+          {sendError && <p role="alert" className="text-xs text-red-400 text-center">{sendError}</p>}
         </div>
       </div>
     </div>

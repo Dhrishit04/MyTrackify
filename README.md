@@ -14,7 +14,7 @@ MyTrackify/
 │   │   ├── hooks/        # Custom React hooks
 │   │   └── types/        # TypeScript type definitions
 │   └── ...
-├── backend/           # Spring Boot 3.2 + Java 17
+├── backend/           # Spring Boot 3.5 + Java 25
 │   ├── src/main/java/com/mytrackify/
 │   │   ├── controller/   # REST API controllers
 │   │   ├── service/      # Business logic
@@ -41,7 +41,7 @@ npm run dev
 # Open http://localhost:3000
 ```
 
-### Backend (requires Java 17 + Maven)
+### Backend (requires Java 25 + Maven)
 
 ```bash
 cd backend
@@ -54,7 +54,7 @@ cd backend
 | Layer     | Technology                         |
 |-----------|------------------------------------|
 | Frontend  | React 18, TypeScript, Vite, Tailwind CSS, Recharts |
-| Backend   | Spring Boot 3.2, Java 17, Spring Data JPA, Spring Security |
+| Backend   | Spring Boot 3.5, Java 25, Spring Data JPA, Spring Security |
 | Database  | PostgreSQL 15+ (H2 for development) |
 | Auth      | JWT (BCrypt password hashing)      |
 

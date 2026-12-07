@@ -2,7 +2,10 @@ package com.mytrackify.controller;
 
 import com.mytrackify.dto.response.ApiResponse;
 import com.mytrackify.entity.Company;
+import com.mytrackify.dto.response.StudentViews.ExperienceView;
+import com.mytrackify.dto.response.StudentViews.RoundStatsView;
 import com.mytrackify.service.CompanyService;
+import com.mytrackify.service.InsightsService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -19,9 +22,11 @@ public class CompanyController {
             "name", "sector", "totalApplications", "totalOffers", "avgSuccessRate");
 
     private final CompanyService companyService;
+    private final InsightsService insightsService;
 
-    public CompanyController(CompanyService companyService) {
+    public CompanyController(CompanyService companyService, InsightsService insightsService) {
         this.companyService = companyService;
+        this.insightsService = insightsService;
     }
 
     @GetMapping
@@ -49,5 +54,15 @@ public class CompanyController {
     public ResponseEntity<ApiResponse<Company>> getCompany(@PathVariable Long id) {
         Company company = companyService.getCompanyById(id);
         return ResponseEntity.ok(ApiResponse.success(company));
+    }
+
+    @GetMapping("/{id}/experiences")
+    public ResponseEntity<ApiResponse<List<ExperienceView>>> getExperiences(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(insightsService.getCompanyExperiences(id)));
+    }
+
+    @GetMapping("/{id}/round-stats")
+    public ResponseEntity<ApiResponse<List<RoundStatsView>>> getRoundStats(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(insightsService.getRoundStats(id)));
     }
 }

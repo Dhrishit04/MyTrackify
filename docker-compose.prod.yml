@@ -16,7 +16,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-mytrackify}
       POSTGRES_USER: ${POSTGRES_USER:-mytrackify_admin}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mytrackify_pass_2025}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -40,8 +40,8 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-mytrackify}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-mytrackify_admin}
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-mytrackify_pass_2025}
-      APP_JWT_SECRET: ${JWT_SECRET:-change-this-to-a-256-bit-secret-key-in-production}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      APP_JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       APP_JWT_EXPIRATION_MS: 86400000
     ports:
       - "8080:8080"

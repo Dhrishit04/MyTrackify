@@ -13,6 +13,8 @@ import com.mytrackify.dto.response.AuditLogResponse;
 import com.mytrackify.dto.response.StudentAdminSummary;
 import com.mytrackify.entity.AdminUser;
 import com.mytrackify.entity.Company;
+import com.mytrackify.entity.InterviewExperience;
+import com.mytrackify.entity.InterviewProcess;
 import com.mytrackify.entity.Student;
 import com.mytrackify.enums.AdminLevel;
 import com.mytrackify.enums.AdminPermissions;
@@ -22,9 +24,11 @@ import com.mytrackify.repository.AdminUserRepository;
 import com.mytrackify.security.RateLimiter;
 import com.mytrackify.service.AdminUserService;
 import com.mytrackify.service.CompanyService;
+import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -36,6 +40,10 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/admin")
 public class AdminController {
+
+    private static final int MAX_PAGE_SIZE = 100;
+    private static final int MAX_EXPORT_SIZE = 1000;
+    private static final MediaType TEXT_CSV = MediaType.parseMediaType("text/csv");
 
     private final AdminUserService adminUserService;
     private final CompanyService companyService;
@@ -81,7 +89,7 @@ public class AdminController {
     @PostMapping("/users/{userId}/assign-role")
     @RequireAdminPermission(minLevel = AdminLevel.SYSTEM_ADMIN, permission = AdminPermissions.ROLE_ASSIGN)
     public ResponseEntity<ApiResponse<AdminUserSummary>> assignRole(
-            @PathVariable Long userId, @RequestBody AssignRoleRequest request) {
+            @PathVariable Long userId, @Valid @RequestBody AssignRoleRequest request) {
         AdminUser by = requireCurrentAdmin();
         AdminUserSummary summary = adminUserService.assignRole(
                 userId, request.getLevel(), request.getScope(), request.getDepartment(), by);
@@ -91,7 +99,7 @@ public class AdminController {
     @PostMapping("/users/{userId}/revoke-role")
     @RequireAdminPermission(minLevel = AdminLevel.SYSTEM_ADMIN, permission = AdminPermissions.ROLE_REVOKE)
     public ResponseEntity<ApiResponse<AdminUserSummary>> revokeRole(
-            @PathVariable Long userId, @RequestBody RevokeRoleRequest request) {
+            @PathVariable Long userId, @Valid @RequestBody RevokeRoleRequest request) {
         AdminUser by = requireCurrentAdmin();
         AdminUserSummary summary = adminUserService.revokeRole(userId, request.getReason(), by);
         return ResponseEntity.ok(ApiResponse.success(summary, "Role revoked successfully"));
@@ -104,7 +112,7 @@ public class AdminController {
             @RequestParam(defaultValue = "50") int size,
             @RequestParam(required = false) String action,
             @RequestParam(required = false) String adminEmail) {
-        Pageable pageable = PageRequest.of(page, size);
+        Pageable pageable = PageRequest.of(page, Math.min(size, MAX_PAGE_SIZE));
         return ResponseEntity.ok(ApiResponse.success(
                 adminUserService.getAuditLogs(pageable, action, adminEmail)));
     }
@@ -113,15 +121,15 @@ public class AdminController {
 
     @PostMapping("/experiences/{experienceId}/verify")
     @RequireAdminPermission(minLevel = AdminLevel.DIRECTOR, permission = AdminPermissions.EXPERIENCE_VERIFY)
-    public ResponseEntity<ApiResponse<?>> verifyExperience(@PathVariable Long experienceId) {
+    public ResponseEntity<ApiResponse<InterviewExperience>> verifyExperience(@PathVariable Long experienceId) {
         return ResponseEntity.ok(ApiResponse.success(
                 adminUserService.verifyExperience(requireCurrentAdmin(), experienceId)));
     }
 
     @PostMapping("/experiences/{experienceId}/flag")
     @RequireAdminPermission(minLevel = AdminLevel.MODERATOR, permission = AdminPermissions.EXPERIENCE_FLAG)
-    public ResponseEntity<ApiResponse<?>> flagExperience(@PathVariable Long experienceId,
-                                                        @RequestBody FlagExperienceRequest request) {
+    public ResponseEntity<ApiResponse<InterviewExperience>> flagExperience(@PathVariable Long experienceId,
+                                                        @Valid @RequestBody FlagExperienceRequest request) {
         AdminUser admin = requireCurrentAdmin();
         String email = admin.getStudent() != null ? admin.getStudent().getEmail() : "unknown";
         if (!rateLimiter.allowRequest(email, "FLAG")) {
@@ -133,22 +141,22 @@ public class AdminController {
 
     @PostMapping("/experiences/{experienceId}/request-revision")
     @RequireAdminPermission(minLevel = AdminLevel.MODERATOR, permission = AdminPermissions.CONTENT_MODERATE)
-    public ResponseEntity<ApiResponse<?>> requestRevision(@PathVariable Long experienceId,
-                                                          @RequestBody RevisionRequest request) {
+    public ResponseEntity<ApiResponse<InterviewExperience>> requestRevision(@PathVariable Long experienceId,
+                                                          @Valid @RequestBody RevisionRequest request) {
         return ResponseEntity.ok(ApiResponse.success(
                 adminUserService.requestRevision(requireCurrentAdmin(), experienceId, request.getNote())));
     }
 
     @PostMapping("/processes/{processId}/verify")
     @RequireAdminPermission(minLevel = AdminLevel.DIRECTOR, permission = AdminPermissions.COMPANY_VERIFY)
-    public ResponseEntity<ApiResponse<?>> verifyProcess(@PathVariable Long processId) {
+    public ResponseEntity<ApiResponse<InterviewProcess>> verifyProcess(@PathVariable Long processId) {
         return ResponseEntity.ok(ApiResponse.success(
                 adminUserService.verifyProcess(requireCurrentAdmin(), processId)));
     }
 
     @PostMapping("/notifications/send")
     @RequireAdminPermission(minLevel = AdminLevel.ASSOCIATE, permission = AdminPermissions.NOTIFICATION_SEND)
-    public ResponseEntity<ApiResponse<?>> sendNotification(@RequestBody NotificationRequest request) {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> sendNotification(@Valid @RequestBody NotificationRequest request) {
         return ResponseEntity.ok(ApiResponse.success(
                 adminUserService.sendNotification(requireCurrentAdmin(),
                         request.getRecipientGroup(), request.getMessage())));
@@ -156,11 +164,11 @@ public class AdminController {
 
     @GetMapping("/moderation/queue")
     @RequireAdminPermission(minLevel = AdminLevel.MODERATOR, permission = AdminPermissions.CONTENT_MODERATE)
-    public ResponseEntity<ApiResponse<Page<?>>> getModerationQueue(
+    public ResponseEntity<ApiResponse<Page<InterviewExperience>>> getModerationQueue(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return ResponseEntity.ok(ApiResponse.success(
-                adminUserService.getModerationQueue(PageRequest.of(page, size))));
+                adminUserService.getModerationQueue(PageRequest.of(page, Math.min(size, MAX_PAGE_SIZE)))));
     }
 
     @GetMapping("/data/export")
@@ -169,7 +177,7 @@ public class AdminController {
         String csv = adminUserService.exportCompaniesCsv(requireCurrentAdmin());
         return ResponseEntity.ok()
                 .header("Content-Disposition", "attachment; filename=\"companies_export.csv\"")
-                .contentType(org.springframework.http.MediaType.parseMediaType("text/csv"))
+                .contentType(TEXT_CSV)
                 .body(csv);
     }
 
@@ -177,7 +185,7 @@ public class AdminController {
 
     @PostMapping("/experiences/merge")
     @RequireAdminPermission(minLevel = AdminLevel.DIRECTOR, permission = AdminPermissions.EXPERIENCE_MERGE)
-    public ResponseEntity<ApiResponse<?>> mergeExperiences(@RequestBody MergeExperiencesRequest request) {
+    public ResponseEntity<ApiResponse<InterviewExperience>> mergeExperiences(@Valid @RequestBody MergeExperiencesRequest request) {
         return ResponseEntity.ok(ApiResponse.success(
                 adminUserService.mergeExperiences(requireCurrentAdmin(),
                         request.getPrimaryId(), request.getDuplicateIds())));
@@ -203,7 +211,7 @@ public class AdminController {
 
     @PostMapping("/experiences/{experienceId}/suggest-tags")
     @RequireAdminPermission(minLevel = AdminLevel.MODERATOR, permission = AdminPermissions.CONTENT_MODERATE)
-    public ResponseEntity<ApiResponse<?>> suggestTags(
+    public ResponseEntity<ApiResponse<InterviewExperience>> suggestTags(
             @PathVariable Long experienceId, @RequestBody List<String> tags) {
         return ResponseEntity.ok(ApiResponse.success(
                 adminUserService.suggestTags(requireCurrentAdmin(), experienceId, tags)));
@@ -214,10 +222,10 @@ public class AdminController {
     public ResponseEntity<String> exportAuditLogs(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "500") int size) {
-        String csv = adminUserService.exportAuditLogsCsv(requireCurrentAdmin(), PageRequest.of(page, size));
+        String csv = adminUserService.exportAuditLogsCsv(requireCurrentAdmin(), PageRequest.of(page, Math.min(size, MAX_EXPORT_SIZE)));
         return ResponseEntity.ok()
                 .header("Content-Disposition", "attachment; filename=\"audit_logs_export.csv\"")
-                .contentType(org.springframework.http.MediaType.parseMediaType("text/csv"))
+                .contentType(TEXT_CSV)
                 .body(csv);
     }
 

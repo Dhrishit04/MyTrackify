@@ -35,15 +35,27 @@ spring:
 # JWT Configuration
 app:
   jwt:
-    secret: mytrackify-jwt-secret-key-that-is-at-least-256-bits-long-for-hs256-algorithm
+    # Dev-only fallback; the prod profile requires APP_JWT_SECRET (no default).
+    secret: ${APP_JWT_SECRET:mytrackify-dev-only-jwt-secret-key-at-least-256-bits-long-for-hs256}
     expiration-ms: 86400000  # 24 hours
     refresh-expiration-ms: 604800000  # 7 days
+  # Admin credentials — set via env vars for initial setup, never hardcoded.
+  admin:
+    bootstrap:
+      email: ${APP_BOOTSTRAP_ADMIN_EMAIL:}
+      password: ${APP_BOOTSTRAP_ADMIN_PASSWORD:}
+    backup:
+      email: ${APP_BACKUP_ADMIN_EMAIL:}
+      password: ${APP_BACKUP_ADMIN_PASSWORD:}
 
 # Server
 server:
   port: 8080
   servlet:
     context-path: /
+  # Trust X-Forwarded-* only from internal proxies (nginx/ingress) so
+  # request.getRemoteAddr() is the real client IP and can't be spoofed.
+  forward-headers-strategy: native
 
 # Actuator
 management:
@@ -53,7 +65,7 @@ management:
         include: health,info,metrics
   endpoint:
     health:
-      show-details: always
+      show-details: when-authorized
 
 ---
 # ============================================
@@ -95,7 +107,7 @@ spring:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/mytrackify}
     driver-class-name: org.postgresql.Driver
     username: ${SPRING_DATASOURCE_USERNAME:mytrackify_admin}
-    password: ${SPRING_DATASOURCE_PASSWORD:mytrackify_pass_2025}
+    password: ${SPRING_DATASOURCE_PASSWORD}
 
   jpa:
     hibernate:
@@ -105,18 +117,11 @@ spring:
         dialect: org.hibernate.dialect.PostgreSQLDialect
     open-in-view: false
 
-# Admin credentials — set via env vars for initial setup, never hardcoded.
 app:
-  admin:
-    bootstrap:
-      email: ${APP_BOOTSTRAP_ADMIN_EMAIL:}
-      password: ${APP_BOOTSTRAP_ADMIN_PASSWORD:}
-    backup:
-      email: ${APP_BACKUP_ADMIN_EMAIL:}
-      password: ${APP_BACKUP_ADMIN_PASSWORD:}
+  jwt:
+    secret: ${APP_JWT_SECRET}  # required in prod — startup fails if unset
 
 logging:
   level:
     com.mytrackify: INFO
     org.springframework.security: WARN
-    org.hibernate.SQL: DEBUG

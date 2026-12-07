@@ -69,6 +69,9 @@ public class AuthService {
         if (!passwordEncoder.matches(request.getPassword(), student.getPasswordHash())) {
             throw new UnauthorizedException("Invalid email or password");
         }
+        if (!Boolean.TRUE.equals(student.getIsActive())) {
+            throw new UnauthorizedException("Account is disabled");
+        }
 
         String token = tokenProvider.generateToken(student);
 

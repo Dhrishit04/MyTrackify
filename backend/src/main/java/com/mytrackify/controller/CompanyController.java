@@ -9,10 +9,14 @@ import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api/v1/companies")
 public class CompanyController {
+
+    private static final Set<String> SORTABLE = Set.of(
+            "name", "sector", "totalApplications", "totalOffers", "avgSuccessRate");
 
     private final CompanyService companyService;
 
@@ -33,8 +37,11 @@ public class CompanyController {
             return ResponseEntity.ok(ApiResponse.success(results));
         }
 
+        if (!SORTABLE.contains(sortBy)) {
+            throw new IllegalArgumentException("Invalid sortBy. Allowed: " + SORTABLE);
+        }
         Page<Company> companies = companyService.getCompanies(
-                sector, PageRequest.of(page, size, Sort.by(sortBy)));
+                sector, PageRequest.of(page, Math.min(size, 100), Sort.by(sortBy)));
         return ResponseEntity.ok(ApiResponse.success(companies.getContent()));
     }
 

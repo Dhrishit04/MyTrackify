@@ -1,5 +1,6 @@
 package com.mytrackify.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 import java.time.LocalDateTime;
@@ -17,6 +18,7 @@ public class InterviewExperience {
 
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "attempt_id", nullable = false)
+    @JsonIgnore // lazy chain leads to the author (Student) — de-anonymizes and breaks serialization
     private RoundAttempt attempt;
 
     @Column(name = "questions_asked", nullable = false, columnDefinition = "TEXT")

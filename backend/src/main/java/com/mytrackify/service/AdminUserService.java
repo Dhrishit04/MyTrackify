@@ -3,6 +3,7 @@ package com.mytrackify.service;
 import com.mytrackify.dto.response.AdminUserSummary;
 import com.mytrackify.dto.response.AuditLogResponse;
 import com.mytrackify.dto.response.StudentAdminSummary;
+import com.mytrackify.entity.AdminAuditLog;
 import com.mytrackify.entity.AdminRole;
 import com.mytrackify.entity.AdminUser;
 import com.mytrackify.entity.Company;
@@ -19,18 +20,16 @@ import com.mytrackify.repository.ApplicationJourneyRepository;
 import com.mytrackify.repository.CompanyRepository;
 import com.mytrackify.repository.InterviewExperienceRepository;
 import com.mytrackify.repository.StudentRepository;
-import com.mytrackify.service.InterviewService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.stream.Collectors;
 
 @Service
 @Slf4j
@@ -66,14 +65,10 @@ public class AdminUserService {
         this.companyRepository = companyRepository;
     }
 
-    public Optional<AdminUser> getCurrentAdmin(Long userId) {
-        return adminUserRepository.findByStudentId(userId);
-    }
-
     public List<AdminUserSummary> getAllAdmins() {
         return adminUserRepository.findAll().stream()
                 .map(this::toSummary)
-                .collect(Collectors.toList());
+                .toList();
     }
 
     public List<StudentAdminSummary> getStudents() {
@@ -88,7 +83,7 @@ public class AdminUserService {
                         .role(s.getRole())
                         .isActive(s.getIsActive())
                         .build())
-                .collect(Collectors.toList());
+                .toList();
     }
 
     /** Real dashboard stats (analytics engine is still a stub, so we count from the DB). */
@@ -200,10 +195,10 @@ public class AdminUserService {
     /** Lightweight projection to avoid loading the lazy AdminUser relation in bulk. */
     private record AdminAuditLogView(Long id, String adminEmail, AdminAction action, String targetType,
                                      Long targetId, String changeReason, String endpoint, String httpMethod,
-                                     java.time.LocalDateTime createdAt) {
+                                     LocalDateTime createdAt) {
     }
 
-    private AdminAuditLogView toAuditView(com.mytrackify.entity.AdminAuditLog log) {
+    private AdminAuditLogView toAuditView(AdminAuditLog log) {
         String email = log.getAdminUser() != null && log.getAdminUser().getStudent() != null
                 ? log.getAdminUser().getStudent().getEmail() : "system";
         return new AdminAuditLogView(log.getId(), email, log.getAction(), log.getTargetType(),
@@ -253,7 +248,7 @@ public class AdminUserService {
         return result;
     }
 
-    public org.springframework.data.domain.Page<InterviewExperience> getModerationQueue(org.springframework.data.domain.Pageable pageable) {
+    public Page<InterviewExperience> getModerationQueue(Pageable pageable) {
         return interviewService.getFlaggedExperiences(pageable);
     }
 
@@ -263,15 +258,8 @@ public class AdminUserService {
         StringBuilder sb = new StringBuilder();
         sb.append("id,name,sector,avgCtcRange,totalApplications,totalOffers,avgSuccessRate\n");
         for (Company c : companies) {
-            sb.append(String.join(",",
-                    String.valueOf(c.getId()),
-                    c.getName(),
-                    c.getSector() != null ? c.getSector() : "",
-                    c.getAvgCtcRange() != null ? c.getAvgCtcRange() : "",
-                    String.valueOf(c.getTotalApplications()),
-                    String.valueOf(c.getTotalOffers()),
-                    c.getAvgSuccessRate() != null ? c.getAvgSuccessRate().toString() : ""));
-            sb.append("\n");
+            csvRow(sb, c.getId(), c.getName(), c.getSector(), c.getAvgCtcRange(),
+                    c.getTotalApplications(), c.getTotalOffers(), c.getAvgSuccessRate());
         }
         auditService.logDataExport(admin, "COMPANIES", companies.size(), "Admin export");
         return sb.toString();
@@ -287,6 +275,8 @@ public class AdminUserService {
 
     @Transactional
     public InterviewExperience suggestTags(AdminUser admin, Long experienceId, List<String> tags) {
+        // ponytail: log line, not an audit row — adding an AdminAction value needs a DB check-constraint migration.
+        log.info("Tags {} suggested on experience {} by admin {}", tags, experienceId, admin.getId());
         return interviewService.suggestTags(experienceId, tags);
     }
 
@@ -304,19 +294,31 @@ public class AdminUserService {
         StringBuilder sb = new StringBuilder();
         sb.append("id,action,adminEmail,targetType,targetId,reason,endpoint,httpMethod,createdAt\n");
         for (AuditLogResponse l : logs.getContent()) {
-            sb.append(String.join(",",
-                    String.valueOf(l.getId()),
-                    l.getAction() != null ? l.getAction().name() : "",
-                    l.getAdminEmail() != null ? l.getAdminEmail() : "",
-                    l.getTargetType() != null ? l.getTargetType() : "",
-                    l.getTargetId() != null ? String.valueOf(l.getTargetId()) : "",
-                    l.getChangeReason() != null ? l.getChangeReason() : "",
-                    l.getEndpoint() != null ? l.getEndpoint() : "",
-                    l.getHttpMethod() != null ? l.getHttpMethod() : "",
-                    l.getCreatedAt() != null ? l.getCreatedAt().toString() : ""));
-            sb.append("\n");
+            csvRow(sb, l.getId(), l.getAction(), l.getAdminEmail(), l.getTargetType(), l.getTargetId(),
+                    l.getChangeReason(), l.getEndpoint(), l.getHttpMethod(), l.getCreatedAt());
         }
-        auditService.logDataExport(admin, "AUDIT_LOGS", (int) logs.getTotalElements(), "Audit log export");
+        auditService.logDataExport(admin, "AUDIT_LOGS", logs.getNumberOfElements(), "Audit log export");
         return sb.toString();
+    }
+
+    private static void csvRow(StringBuilder sb, Object... values) {
+        for (int i = 0; i < values.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append(csvCell(values[i]));
+        }
+        sb.append('\n');
+    }
+
+    /**
+     * RFC 4180 quoting, plus neutralising spreadsheet formulas (CSV injection):
+     * free-text fields like company names and flag reasons are user-controlled.
+     */
+    static String csvCell(Object value) {
+        if (value == null) return "";
+        String s = value.toString();
+        if (!s.isEmpty() && "=+-@\t\r".indexOf(s.charAt(0)) >= 0) {
+            s = "'" + s;
+        }
+        return "\"" + s.replace("\"", "\"\"") + "\"";
     }
 }

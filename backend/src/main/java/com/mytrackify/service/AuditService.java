@@ -39,7 +39,8 @@ public class AuditService {
                     .changeReason(reason)
                     .endpoint(request != null ? request.getRequestURI() : null)
                     .httpMethod(request != null ? request.getMethod() : null)
-                    .ipAddress(request != null ? clientIp(request) : null)
+                    // Real client IP: server.forward-headers-strategy=native resolves trusted proxy headers.
+                    .ipAddress(request != null ? request.getRemoteAddr() : null)
                     .userAgent(request != null ? request.getHeader("User-Agent") : null)
                     .build();
             auditLogRepository.save(entry);
@@ -76,13 +77,5 @@ public class AuditService {
         } catch (IllegalStateException e) {
             return null;
         }
-    }
-
-    private String clientIp(HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isEmpty()) {
-            return xff.split(",")[0];
-        }
-        return request.getRemoteAddr();
     }
 }

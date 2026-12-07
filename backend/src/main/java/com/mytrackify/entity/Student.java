@@ -1,8 +1,10 @@
 package com.mytrackify.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 @Entity
 @Table(name = "students")
@@ -19,6 +21,7 @@ public class Student {
     private String email;
 
     @Column(name = "password_hash", nullable = false)
+    @JsonIgnore
     private String passwordHash;
 
     @Column(name = "college_id", nullable = false, length = 50)
@@ -79,7 +82,7 @@ public class Student {
     protected void onCreate() {
         this.createdAt = LocalDateTime.now();
         if (this.anonymizedId == null) {
-            this.anonymizedId = "STUDENT_" + java.util.UUID.randomUUID()
+            this.anonymizedId = "STUDENT_" + UUID.randomUUID()
                     .toString().substring(0, 8).toUpperCase();
         }
     }

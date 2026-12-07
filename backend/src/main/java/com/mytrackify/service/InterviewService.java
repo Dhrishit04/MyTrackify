@@ -62,7 +62,7 @@ public class InterviewService {
             InterviewExperience experience = InterviewExperience.builder()
                     .attempt(attempt)
                     .questionsAsked(roundData.getQuestionsAsked())
-                    .topics(String.join(",", roundData.getTopics()))
+                    .topics(roundData.getTopics() == null ? null : String.join(",", roundData.getTopics()))
                     .preparationTips(roundData.getPreparationTips())
                     .difficultyRating(roundData.getDifficulty())
                     .build();
@@ -119,6 +119,9 @@ public class InterviewService {
 
     @Transactional
     public InterviewExperience mergeExperiences(Long primaryId, List<Long> duplicateIds) {
+        if (duplicateIds.contains(primaryId)) {
+            throw new IllegalArgumentException("An experience cannot be merged into itself");
+        }
         InterviewExperience primary = experienceRepository.findById(primaryId)
                 .orElseThrow(() -> new ResourceNotFoundException("Primary experience not found: " + primaryId));
 
@@ -149,11 +152,9 @@ public class InterviewService {
 
     /** Helper: extract company name from an ApplicationJourney via process → company. */
     private String companyName(ApplicationJourney j) {
-        try {
-            if (j.getProcess() != null && j.getProcess().getCompany() != null) {
-                return j.getProcess().getCompany().getName();
-            }
-        } catch (Exception ignored) {}
+        if (j.getProcess() != null && j.getProcess().getCompany() != null) {
+            return j.getProcess().getCompany().getName();
+        }
         return "Unknown";
     }
 
@@ -169,9 +170,9 @@ public class InterviewService {
         Map<String, long[]> byCompany = new LinkedHashMap<>();
         for (ApplicationJourney j : all) {
             String name = companyName(j);
-            byCompany.computeIfAbsent(name, k -> new long[2]);
-            byCompany.get(name)[0]++; // apps
-            if ("Selected".equals(j.getFinalOutcome())) byCompany.get(name)[1]++; // offers
+            long[] counts = byCompany.computeIfAbsent(name, k -> new long[2]);
+            counts[0]++; // apps
+            if ("Selected".equals(j.getFinalOutcome())) counts[1]++; // offers
         }
 
         List<Map<String, Object>> breakdown = byCompany.entrySet().stream().map(e -> {
@@ -182,7 +183,7 @@ public class InterviewService {
             row.put("successRate", e.getValue()[0] > 0
                     ? Math.round((double) e.getValue()[1] / e.getValue()[0] * 10000) / 100.0 : 0);
             return row;
-        }).collect(Collectors.toList());
+        }).toList();
 
         Map<String, Object> report = new LinkedHashMap<>();
         report.put("totalApplications", totalApplications);

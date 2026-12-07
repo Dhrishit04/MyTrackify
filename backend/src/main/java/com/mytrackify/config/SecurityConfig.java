@@ -3,10 +3,14 @@ package com.mytrackify.config;
 import com.mytrackify.security.JwtAuthFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -27,30 +31,35 @@ public class SecurityConfig {
         this.jwtAuthFilter = jwtAuthFilter;
     }
 
+    // S4502 reviewed: CSRF needs ambient credentials (cookies). This API is stateless and
+    // authenticates only via the Authorization: Bearer header, which browsers never attach cross-site.
+    // Revisit if auth ever moves to cookies.
+    @SuppressWarnings("java:S4502")
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
-            .csrf(csrf -> csrf.disable())
+            .csrf(AbstractHttpConfigurer::disable)
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            // Missing/expired/invalid token -> 401 (default is 403), so the frontend logs the user out.
+            .exceptionHandling(ex -> ex.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(
                     "/api/v1/auth/**",
-                    "/h2-console/**",
-                    "/actuator/**",
+                    "/h2-console/**", // only registered in the dev profile
+                    "/actuator/health/**",
+                    "/actuator/info",
                     "/error"
                 ).permitAll()
+                .requestMatchers("/actuator/**").hasAuthority("ROLE_SYSTEM_ADMIN")
                 // Admin dashboard — coarse role gate; fine-grained checks live in @RequireAdminPermission
+                // (e.g. MODERATORs may POST flag/request-revision, ASSOCIATEs may POST notifications).
                 .requestMatchers("/api/v1/admin/system/**", "/api/v1/admin/roles/**")
                     .hasAuthority("ROLE_SYSTEM_ADMIN")
-                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/admin/**")
-                    .hasAnyAuthority("ROLE_SYSTEM_ADMIN", "ROLE_DIRECTOR", "ROLE_ASSOCIATE", "ROLE_MODERATOR")
-                .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/admin/**")
-                    .hasAnyAuthority("ROLE_SYSTEM_ADMIN", "ROLE_DIRECTOR")
-                .requestMatchers(org.springframework.http.HttpMethod.PUT, "/api/v1/admin/**")
-                    .hasAnyAuthority("ROLE_SYSTEM_ADMIN", "ROLE_DIRECTOR")
-                .requestMatchers(org.springframework.http.HttpMethod.DELETE, "/api/v1/admin/**")
+                .requestMatchers(HttpMethod.DELETE, "/api/v1/admin/**")
                     .hasAuthority("ROLE_SYSTEM_ADMIN")
+                .requestMatchers("/api/v1/admin/**")
+                    .hasAnyAuthority("ROLE_SYSTEM_ADMIN", "ROLE_DIRECTOR", "ROLE_ASSOCIATE", "ROLE_MODERATOR")
                 .anyRequest().authenticated()
             )
             .headers(headers -> headers.frameOptions(frame -> frame.sameOrigin())) // For H2 console

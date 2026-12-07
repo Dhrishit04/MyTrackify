@@ -41,7 +41,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         if (StringUtils.hasText(token) && tokenProvider.validateToken(token)) {
             Long userId = tokenProvider.getUserIdFromToken(token);
 
-            studentRepository.findById(userId).ifPresent(student -> {
+            studentRepository.findById(userId)
+                    .filter(s -> Boolean.TRUE.equals(s.getIsActive()))
+                    .ifPresent(student -> {
                 String authority;
                 Optional<AdminUser> adminUser = adminUserRepository.findByStudentId(userId);
                 if (adminUser.isPresent() && adminUser.get().isAdmin()) {

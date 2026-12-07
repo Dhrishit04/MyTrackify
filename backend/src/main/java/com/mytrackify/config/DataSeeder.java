@@ -9,13 +9,13 @@ import com.mytrackify.repository.AdminRoleRepository;
 import com.mytrackify.repository.AdminUserRepository;
 import com.mytrackify.repository.CompanyRepository;
 import com.mytrackify.repository.StudentRepository;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.Arrays;
@@ -31,23 +31,26 @@ import java.util.List;
  */
 @Configuration
 @Profile({"dev", "prod"})
+@Slf4j
 public class DataSeeder {
 
     // Bootstrap admin credentials — read from env vars, never hardcoded.
-    @Value("${app.admin.bootstrap.email:}")
-    private String bootstrapAdminEmail;
+    private final String bootstrapAdminEmail;
+    private final String bootstrapAdminPassword;
+    private final String backupAdminEmail;
+    private final String backupAdminPassword;
 
-    @Value("${app.admin.bootstrap.password:}")
-    private String bootstrapAdminPassword;
-
-    @Value("${app.admin.backup.email:}")
-    private String backupAdminEmail;
-
-    @Value("${app.admin.backup.password:}")
-    private String backupAdminPassword;
+    public DataSeeder(@Value("${app.admin.bootstrap.email:}") String bootstrapAdminEmail,
+                      @Value("${app.admin.bootstrap.password:}") String bootstrapAdminPassword,
+                      @Value("${app.admin.backup.email:}") String backupAdminEmail,
+                      @Value("${app.admin.backup.password:}") String backupAdminPassword) {
+        this.bootstrapAdminEmail = bootstrapAdminEmail;
+        this.bootstrapAdminPassword = bootstrapAdminPassword;
+        this.backupAdminEmail = backupAdminEmail;
+        this.backupAdminPassword = backupAdminPassword;
+    }
 
     @Bean
-    @Transactional
     CommandLineRunner seedCompanies(CompanyRepository companyRepository) {
         return args -> {
             if (companyRepository.count() > 0) return;
@@ -103,12 +106,11 @@ public class DataSeeder {
                     .totalApplications(130).totalOffers(78).avgSuccessRate(new BigDecimal("60.00")).build()
             );
             companyRepository.saveAll(companies);
-            System.out.println("✅ Seeded " + companies.size() + " companies into database");
+            log.info("Seeded {} companies", companies.size());
         };
     }
 
     @Bean
-    @Transactional
     CommandLineRunner seedAdmin(AdminRoleRepository adminRoleRepository,
                                 AdminUserRepository adminUserRepository,
                                 StudentRepository studentRepository,
@@ -116,22 +118,21 @@ public class DataSeeder {
         return args -> {
             // 1) Ensure the 4 default roles exist (idempotent).
             for (AdminLevel level : AdminLevel.values()) {
-                adminRoleRepository.findByLevel(level).ifPresentOrElse(
-                        role -> {},
-                        () -> adminRoleRepository.save(AdminRole.builder()
-                                .level(level)
-                                .roleName(level.getDisplayName())
-                                .description(level.getDescription())
-                                .accessLevel(level.getAccessLevel())
-                                .permissions(level.getDefaultPermissions())
-                                .build())
-                );
+                if (adminRoleRepository.findByLevel(level).isEmpty()) {
+                    adminRoleRepository.save(AdminRole.builder()
+                            .level(level)
+                            .roleName(level.getDisplayName())
+                            .description(level.getDescription())
+                            .accessLevel(level.getAccessLevel())
+                            .permissions(level.getDefaultPermissions())
+                            .build());
+                }
             }
 
             // 2) Bootstrap SYSTEM_ADMIN only if env vars are set.
             if (bootstrapAdminEmail == null || bootstrapAdminEmail.isBlank()
                     || bootstrapAdminPassword == null || bootstrapAdminPassword.isBlank()) {
-                System.out.println("ℹ️  Skipping bootstrap admin — set APP_BOOTSTRAP_ADMIN_EMAIL "
+                log.info("Skipping bootstrap admin — set APP_BOOTSTRAP_ADMIN_EMAIL "
                         + "and APP_BOOTSTRAP_ADMIN_PASSWORD to create one.");
                 return;
             }
@@ -158,8 +159,7 @@ public class DataSeeder {
                         .isActive(true)
                         .role("ADMIN")
                         .build());
-                System.out.println("⚠️  Created bootstrap SYSTEM_ADMIN: " + bootstrapAdminEmail
-                        + " — change password after first login!");
+                log.warn("Created bootstrap SYSTEM_ADMIN {}", bootstrapAdminEmail);
             }
 
             if (adminUserRepository.findByStudentId(adminStudent.getId()).isEmpty()) {
@@ -169,7 +169,7 @@ public class DataSeeder {
                         .scope("ALL")
                         .isActive(true)
                         .build());
-                System.out.println("✅ Assigned SYSTEM_ADMIN to " + adminStudent.getEmail());
+                log.info("Assigned SYSTEM_ADMIN to {}", adminStudent.getEmail());
             }
 
             // 3) Backup SYSTEM_ADMIN (optional, from env vars).
@@ -188,7 +188,7 @@ public class DataSeeder {
                             .isActive(true)
                             .role("ADMIN")
                             .build());
-                    System.out.println("⚠️  Created backup SYSTEM_ADMIN: " + backupAdminEmail);
+                    log.warn("Created backup SYSTEM_ADMIN {}", backupAdminEmail);
                 }
                 if (adminUserRepository.findByStudentId(backupStudent.getId()).isEmpty()) {
                     adminUserRepository.save(AdminUser.builder()
@@ -197,7 +197,7 @@ public class DataSeeder {
                             .scope("ALL")
                             .isActive(true)
                             .build());
-                    System.out.println("✅ Assigned backup SYSTEM_ADMIN to " + backupStudent.getEmail());
+                    log.info("Assigned backup SYSTEM_ADMIN to {}", backupStudent.getEmail());
                 }
             }
         };

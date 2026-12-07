@@ -112,27 +112,26 @@ class AdminControllerIntegrationTests {
 
     @Test
     void testMissingAuthHeaderRejected() throws Exception {
-        // Without an AuthenticationEntryPoint, Spring Security returns 403 (not 401)
-        // when no auth is present for a protected resource.
+        // No auth on a protected resource → 401 via HttpStatusEntryPoint.
         mockMvc.perform(get("/api/v1/admin/dashboard"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
     void testExpiredTokenRejected() throws Exception {
-        // Invalid tokens are not parsed → no authentication set → 403
+        // Invalid tokens are not parsed → no authentication set → 401
         mockMvc.perform(get("/api/v1/admin/dashboard")
                         .header("Authorization", "Bearer invalid-token-here"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
     void testTamperedTokenRejected() throws Exception {
         String tampered = adminToken.substring(0, adminToken.length() - 10) + "TAMPERED";
-        // The token is structurally valid but tampered → JWT validation fails → 403
+        // The token is structurally valid but tampered → JWT validation fails → 401
         mockMvc.perform(get("/api/v1/admin/dashboard")
                         .header("Authorization", "Bearer " + tampered))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
     }
 
     // ── Authorization matrix ──

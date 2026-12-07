@@ -1,5 +1,6 @@
 package com.mytrackify.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 import java.time.LocalDateTime;
@@ -18,6 +19,7 @@ public class InterviewProcess {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "company_id", nullable = false)
+    @JsonIgnore // lazy proxy; serializing it fails outside a session
     private Company company;
 
     @Column(name = "academic_year", nullable = false, length = 20)

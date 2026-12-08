@@ -5,8 +5,8 @@ import com.mytrackify.entity.Student;
 import com.mytrackify.event.DomainEvents;
 import com.mytrackify.repository.SavedCompanyRepository;
 import com.mytrackify.repository.StudentRepository;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.util.List;
@@ -26,8 +26,8 @@ public class EmailNotifier {
         this.studentRepository = studentRepository;
     }
 
-    @Async
-    @TransactionalEventListener
+    /** Before commit, so the outbox rows commit atomically with the experience that triggered them. */
+    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
     public void onExperienceLogged(DomainEvents.ExperienceLogged e) {
         if (!mail.isEnabled()) return;
         List<Long> savers = savedCompanyRepository.findByCompanyId(e.companyId()).stream()

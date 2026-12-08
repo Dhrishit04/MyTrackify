@@ -38,7 +38,7 @@ public class DigestService {
     record CompanyNews(Long companyId, String company, long experiences, List<String> topTopics) {}
 
     @Scheduled(cron = "${app.digest.cron}")
-    @Transactional(readOnly = true)
+    @Transactional // writes the outbox rows
     public int sendWeeklyDigest() {
         if (!mail.isEnabled()) return 0;
         LocalDateTime since = LocalDateTime.now().minusDays(7);
@@ -51,7 +51,7 @@ public class DigestService {
             if (news.isEmpty()) continue; // nothing new: no email
             if (mail.send(s.getEmail(), subject(news), body(news))) sent++;
         }
-        log.info("Weekly digest sent to {} students", sent);
+        log.info("Weekly digest queued for {} students", sent);
         return sent;
     }
 

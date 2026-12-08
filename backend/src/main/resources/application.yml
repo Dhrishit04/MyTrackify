@@ -25,6 +25,19 @@ spring:
       hibernate:
         format_sql: true
 
+  # Fail fast while the broker is down, so an email publish never hangs a worker thread for long.
+  rabbitmq:
+    connection-timeout: 2s
+    # OutboxRelay deletes a row only once the broker has confirmed it and routed it to a queue
+    publisher-confirm-type: correlated
+    publisher-returns: true
+
+  # Outbox relay, digest, SSE heartbeat and search resync each get a thread; one slow job can't stall the rest
+  task:
+    scheduling:
+      pool:
+        size: 4
+
   jackson:
     serialization:
       write-dates-as-timestamps: false
@@ -51,11 +64,14 @@ app:
   knn:
     pgvector: false
   mail:
-    from: ${APP_MAIL_FROM:MyTrackify <no-reply@mytrackify.local>}
     # Links in emails point here
     base-url: ${APP_BASE_URL:http://localhost:3000}
   digest:
     cron: ${APP_DIGEST_CRON:0 0 9 * * MON}
+  notifications:
+    # Emails are published to RabbitMQ for notification-service. Off unless a broker is set up,
+    # so Settings doesn't promise emails nobody will deliver.
+    enabled: ${APP_NOTIFICATIONS_ENABLED:false}
 
 # Server
 server:
@@ -75,11 +91,11 @@ management:
   endpoint:
     health:
       show-details: when-authorized
-  # Search and mail are optional services; their outage mustn't mark the API unhealthy.
+  # Search and the message broker are optional; their outage mustn't mark the API unhealthy.
   health:
     elasticsearch:
       enabled: false
-    mail:
+    rabbit:
       enabled: false
 
 ---

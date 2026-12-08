@@ -1,35 +1,36 @@
 package com.mytrackify.notify;
 
+import com.mytrackify.entity.EmailOutbox;
+import com.mytrackify.repository.EmailOutboxRepository;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.MailException;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 
+import java.util.UUID;
+
 /**
- * Plain-text email. Spring Boot only creates a JavaMailSender when spring.mail.host is set,
- * so without SMTP configured every send is a logged no-op and the rest of the app is unaffected.
+ * Plain-text email, rendered here and written to the outbox table in the caller's transaction;
+ * OutboxRelay publishes it to RabbitMQ and notification-service delivers it.
+ * With app.notifications.enabled off (no broker set up) every send is a logged no-op.
  */
 @Service
 @Slf4j
 public class MailService {
 
-    private final ObjectProvider<JavaMailSender> sender;
-    private final String from;
+    private final EmailOutboxRepository outbox;
+    private final boolean enabled;
     private final String baseUrl;
 
-    public MailService(ObjectProvider<JavaMailSender> sender,
-                       @Value("${app.mail.from}") String from,
+    public MailService(EmailOutboxRepository outbox,
+                       @Value("${app.notifications.enabled}") boolean enabled,
                        @Value("${app.mail.base-url}") String baseUrl) {
-        this.sender = sender;
-        this.from = from;
+        this.outbox = outbox;
+        this.enabled = enabled;
         this.baseUrl = baseUrl.replaceAll("/+$", "");
     }
 
     public boolean isEnabled() {
-        return sender.getIfAvailable() != null;
+        return enabled;
     }
 
     /** Absolute link into the app, e.g. url("/companies/3"). */
@@ -37,24 +38,23 @@ public class MailService {
         return baseUrl + path;
     }
 
-    /** Best effort: a mail outage is logged, never thrown at the caller. */
+    /** True once the email is in the outbox; it commits (or rolls back) with the caller's transaction. */
     public boolean send(String to, String subject, String body) {
-        JavaMailSender mail = sender.getIfAvailable();
-        if (mail == null) {
-            log.debug("Mail not configured; skipped \"{}\"", subject);
+        if (!enabled) {
+            log.debug("Notifications not enabled; skipped \"{}\"", subject);
             return false;
         }
-        SimpleMailMessage msg = new SimpleMailMessage();
-        msg.setFrom(from);
-        msg.setTo(to);
-        msg.setSubject(subject);
-        msg.setText(body + "\n\n--\nChange which emails you get: " + url("/settings") + "\n");
-        try {
-            mail.send(msg);
-            return true;
-        } catch (MailException e) {
-            log.warn("Couldn't send \"{}\": {}", subject, e.getMessage());
-            return false;
-        }
+        outbox.save(EmailOutbox.builder()
+                .messageId(UUID.randomUUID().toString())
+                .recipient(to)
+                .subject(subject.length() > 500 ? subject.substring(0, 500) : subject)
+                .body(body + "\n\n--\nChange which emails you get: " + url("/settings") + "\n")
+                .build());
+        return true;
+    }
+
+    /** Drops emails not yet handed to RabbitMQ, e.g. when the recipient deletes their account. */
+    public void cancelPending(String to) {
+        outbox.deleteByRecipient(to);
     }
 }

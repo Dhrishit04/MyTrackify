@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: mytrackify-notification-service
+  rabbitmq:
+    host: ${SPRING_RABBITMQ_HOST:localhost}
+    port: ${SPRING_RABBITMQ_PORT:5672}
+    username: ${SPRING_RABBITMQ_USERNAME:guest}
+    password: ${SPRING_RABBITMQ_PASSWORD:guest}
+    listener:
+      simple:
+        # one message at a time is plenty for email; keeps retries in order and easy to watch
+        prefetch: 1
+        # An exception that escapes the listener goes to the retry queue, never straight back to the head
+        default-requeue-rejected: false
+  mail:
+    host: ${SPRING_MAIL_HOST:localhost}
+    port: ${SPRING_MAIL_PORT:1025}
+    # JavaMail waits forever by default; a dead SMTP server would then hang the listener and
+    # block the queue instead of failing into the retry queue.
+    properties:
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
+
+app:
+  mail:
+    from: ${APP_MAIL_FROM:MyTrackify <no-reply@mytrackify.local>}
+  retry:
+    max-attempts: ${APP_RETRY_MAX_ATTEMPTS:3}
+
+server:
+  port: 8081
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  # SMTP being down is exactly what the retry queue handles; it shouldn't mark the service unhealthy.
+  health:
+    mail:
+      enabled: false

@@ -137,6 +137,7 @@ public class AccountService {
         voteRepository.deleteByStudentId(studentId);
         savedCompanyRepository.deleteByStudentId(studentId);
         notificationRepository.deleteByRecipientStudentId(studentId);
+        mailService.cancelPending(s.getEmail()); // don't email someone who just left
         journeyRepository.deleteAll(journeys); // cascades to rounds and experiences
         journeyRepository.flush();
         studentRepository.delete(s);

@@ -7,7 +7,8 @@
 # App:      http://localhost:3000   (nginx serves the SPA, proxies /api → backend)
 # Backend:  http://localhost:8080
 # Mailpit:  http://localhost:8025   (catches every email the app sends; nothing leaves your machine)
-# Postgres and Elasticsearch stay on the internal network.
+# RabbitMQ: http://localhost:15672  (management UI; queues, retries, the email DLQ)
+# Postgres, Elasticsearch and RabbitMQ's AMQP port stay on the internal network.
 #
 # Defaults below are for local use only. Override any of them in a .env file.
 # ============================================
@@ -52,6 +53,43 @@ services:
     ports:
       - "${MAILPIT_PORT:-8025}:8025"
 
+  rabbitmq:
+    image: rabbitmq:4-management
+    restart: unless-stopped
+    # Shovel plugins add "Move messages" to the UI, which is how a DLQ message is replayed
+    command: sh -c "rabbitmq-plugins enable --offline rabbitmq_shovel rabbitmq_shovel_management && exec docker-entrypoint.sh rabbitmq-server"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-mytrackify}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-mytrackify_local}
+    volumes:
+      - rabbitdata:/var/lib/rabbitmq
+    ports:
+      - "127.0.0.1:${RABBITMQ_UI_PORT:-15672}:15672"   # admin UI can read email bodies: this machine only
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  # Delivers the emails the backend queues: retries a failed send 3x, 10 s apart, then parks it in the DLQ
+  notification:
+    build:
+      context: ./notification-service
+      dockerfile: ../docker/notification.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      mail:
+        condition: service_started
+    environment:
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-mytrackify}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-mytrackify_local}
+      # Email goes to Mailpit; point these at a real SMTP server to send for real
+      SPRING_MAIL_HOST: ${SMTP_HOST:-mail}
+      SPRING_MAIL_PORT: ${SMTP_PORT:-1025}
+
   backend:
     build:
       context: ./backend
@@ -62,8 +100,8 @@ services:
         condition: service_healthy
       search:
         condition: service_healthy
-      mail:
-        condition: service_started
+      rabbitmq:
+        condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-mytrackify}
@@ -75,9 +113,11 @@ services:
       # Search: Elasticsearch, falling back to Postgres if it's down
       APP_SEARCH_ENGINE: elasticsearch
       SPRING_ELASTICSEARCH_URIS: http://search:9200
-      # Email goes to Mailpit; point these at a real SMTP server to send for real
-      SPRING_MAIL_HOST: ${SMTP_HOST:-mail}
-      SPRING_MAIL_PORT: ${SMTP_PORT:-1025}
+      # Emails are queued on RabbitMQ; the notification service delivers them
+      APP_NOTIFICATIONS_ENABLED: "true"
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-mytrackify}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-mytrackify_local}
       APP_BASE_URL: http://localhost:${FRONTEND_PORT:-3000}
       APP_DIGEST_CRON: ${APP_DIGEST_CRON:-0 0 9 * * MON}
     ports:
@@ -103,3 +143,4 @@ services:
 volumes:
   pgdata:
   esdata:
+  rabbitdata:

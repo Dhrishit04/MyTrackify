@@ -17,8 +17,9 @@ docker compose up --build
 | App             | http://localhost:3000    |
 | API             | http://localhost:8080    |
 | Mailpit (email) | http://localhost:8025    |
+| RabbitMQ UI     | http://localhost:15672 (`mytrackify` / `mytrackify_local`) |
 
-The stack is Postgres (with pgvector), Elasticsearch, Mailpit, the Spring Boot API and nginx serving the SPA.
+The stack is Postgres (with pgvector), Elasticsearch, RabbitMQ, Mailpit, the Spring Boot API, the notification service and nginx serving the SPA.
 Mailpit catches every email the app sends, so nothing leaves your machine.
 
 To get an admin account, set these before the first start (for example in a `.env` file):
@@ -44,6 +45,7 @@ cd frontend && npm install && npm run dev
 
 ```bash
 cd backend && ./mvnw test          # JUnit: services, search, digest, security
+cd notification-service && mvn test   # JUnit: email delivery, retry and DLQ decisions
 cd frontend && npm test            # Vitest: components, search, SSE parsing, helpers
 cd frontend && npm run lint
 ```
@@ -79,12 +81,36 @@ CI (`.gitlab-ci.yml`) runs the same commands, then builds and pushes the images.
 | Backend  | Spring Boot 3.5, Java 25, Spring Data JPA, Spring Security (JWT) |
 | Database | PostgreSQL 16 + pgvector; schema owned by Flyway (`backend/src/main/resources/db/migration`). H2 for the dev profile and tests |
 | Search   | Elasticsearch 8 (`APP_SEARCH_ENGINE=elasticsearch`); falls back to a database search if it's missing or down |
-| Email    | Any SMTP server (`SPRING_MAIL_HOST`); without one, email is skipped |
+| Messaging | RabbitMQ 4. The backend queues emails; `notification-service` (Spring Boot, Spring AMQP) delivers them over SMTP (`SPRING_MAIL_HOST`) |
 
 - **Migrations**: databases created before Flyway was adopted are baselined at V1 automatically. On Postgres, Hibernate only validates the schema.
 - **Similarity**: "students like you" uses cosine similarity over skills and practice stats. On Postgres it runs in SQL with pgvector; elsewhere the same calculation runs in memory.
 - **Search index**: the database stays the source of truth. The index is rebuilt at startup and every 10 minutes, and individual experiences are re-synced right after they change.
 - **Live notifications**: notifications are pushed to the browser over Server-Sent Events. The list of connected browsers is kept in memory on each server, so with several backend replicas you need Postgres LISTEN/NOTIFY or Redis to fan pushes out between them.
+
+### Async notifications (RabbitMQ)
+
+The backend never talks to SMTP. It works out who should get an email, renders it, and writes it to the `email_outbox` table in the same transaction as the change that caused it (a transactional outbox). `OutboxRelay` publishes pending rows every 2 s and deletes a row only once RabbitMQ has confirmed the message and routed it to a queue (publisher confirms + mandatory). `notification-service` owns the queues and delivers.
+
+```
+backend ──email.send──▶ mytrackify.notifications (topic) ──email.#──▶ notifications.email ──▶ notification-service ──▶ SMTP
+                                                                        │ send fails: reject
+                                                                        ▼
+                         mytrackify.notifications.retry (fanout) ──▶ notifications.email.retry (TTL 10 s, no consumer)
+                                                                        │ TTL expires: dead-lettered back to the topic exchange
+                                                                        ▼
+                                              after 3 retries ──▶ mytrackify.notifications.dlx ──▶ notifications.email.dlq
+```
+
+- A message that can't be parsed goes straight to the DLQ; retrying can't fix it.
+- Delivery is at-least-once: a crash between a step succeeding and it being recorded (the relay after the broker confirms, the service after SMTP accepts) sends that email twice. Every retry carries the same message id, so a consumer could de-duplicate on it.
+- If RabbitMQ is down, or `notification-service` has never started so no queue exists yet, emails wait in `email_outbox` and go out once it's back.
+- Deleting an account drops that person's emails that are still in the outbox.
+
+**Watch it work.**
+1. Turn on instant emails for one student and save a company. As a second student, log an experience there. The email appears in Mailpit.
+2. Run `docker compose stop mail` and log another experience. In the RabbitMQ UI the message moves between `notifications.email` and `notifications.email.retry` three times, 10 s apart, then lands in `notifications.email.dlq`.
+3. Run `docker compose start mail`. Open `notifications.email.dlq` → *Move messages* to `notifications.email`. The email is delivered.
 
 Full product spec: [CAMPUS_PLACEMENT_INTELLIGENCE_PLATFORM.md](CAMPUS_PLACEMENT_INTELLIGENCE_PLATFORM.md) · Admin RBAC: [ADMIN_ROLE_HIERARCHY_AND_RBAC.md](ADMIN_ROLE_HIERARCHY_AND_RBAC.md)
 

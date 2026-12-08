@@ -3,19 +3,23 @@ package com.mytrackify.service;
 import com.mytrackify.dto.response.StudentViews.NotificationFeed;
 import com.mytrackify.dto.response.StudentViews.NotificationView;
 import com.mytrackify.entity.Company;
+import com.mytrackify.event.DomainEvents;
 import com.mytrackify.entity.Notification;
 import com.mytrackify.entity.Student;
 import com.mytrackify.exception.ResourceNotFoundException;
 import com.mytrackify.repository.NotificationRepository;
 import com.mytrackify.repository.SavedCompanyRepository;
 import com.mytrackify.repository.StudentRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /** In-app notifications: admin broadcasts and "new experience at a company you saved". */
 @Service
@@ -27,13 +31,16 @@ public class NotificationService {
     private final NotificationRepository notificationRepository;
     private final SavedCompanyRepository savedCompanyRepository;
     private final StudentRepository studentRepository;
+    private final ApplicationEventPublisher events;
 
     public NotificationService(NotificationRepository notificationRepository,
                                SavedCompanyRepository savedCompanyRepository,
-                               StudentRepository studentRepository) {
+                               StudentRepository studentRepository,
+                               ApplicationEventPublisher events) {
         this.notificationRepository = notificationRepository;
         this.savedCompanyRepository = savedCompanyRepository;
         this.studentRepository = studentRepository;
+        this.events = events;
     }
 
     @Transactional
@@ -42,8 +49,10 @@ public class NotificationService {
         if (!GROUP.matcher(group).matches()) {
             throw new IllegalArgumentException("Recipient group must be ALL or BATCH_<year>");
         }
-        return notificationRepository.save(Notification.builder()
+        Notification saved = notificationRepository.save(Notification.builder()
                 .recipientGroup(group).message(message.trim()).build());
+        events.publishEvent(new DomainEvents.NotificationsCreated(Set.of(), Set.of(group)));
+        return saved;
     }
 
     /** Tell everyone who saved this company (except the author) that a new experience is up. */
@@ -58,13 +67,21 @@ public class NotificationService {
                         .build())
                 .toList();
         notificationRepository.saveAll(notes);
+        if (!notes.isEmpty()) {
+            events.publishEvent(new DomainEvents.NotificationsCreated(
+                    notes.stream().map(Notification::getRecipientStudentId).collect(Collectors.toSet()), Set.of()));
+        }
+    }
+
+    /** The groups a student belongs to: everyone, plus their graduating batch. */
+    public static Set<String> groupsOf(Student s) {
+        return s.getGraduationYear() == null ? Set.of("ALL") : Set.of("ALL", "BATCH_" + s.getGraduationYear());
     }
 
     @Transactional(readOnly = true)
     public NotificationFeed feed(Long studentId) {
         Student s = student(studentId);
-        List<String> groups = s.getGraduationYear() == null
-                ? List.of("ALL") : List.of("ALL", "BATCH_" + s.getGraduationYear());
+        Set<String> groups = groupsOf(s);
         LocalDateTime seen = s.getNotificationsSeenAt();
         List<NotificationView> items = notificationRepository
                 .findForStudent(groups, studentId, PageRequest.of(0, FEED_SIZE)).stream()

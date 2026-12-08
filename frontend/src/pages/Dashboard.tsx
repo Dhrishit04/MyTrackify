@@ -7,8 +7,16 @@ import Badge from '../components/common/Badge';
 import { analyticsService } from '../services/analyticsService';
 import { experienceService } from '../services/experienceService';
 import { useAuth } from '../hooks/useAuth';
-import type { DashboardStats, ApplicationJourney } from '../types';
+import type { DashboardStats, ApplicationJourney, ApplicationTypeFilter } from '../types';
 import Reveal from '../components/common/Reveal';
+import RejectionPatternsCard from '../components/dashboard/RejectionPatternsCard';
+import PlacementCard from '../components/dashboard/PlacementCard';
+
+const TYPE_OPTIONS: { value: ApplicationTypeFilter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'On-Campus', label: 'On-campus' },
+  { value: 'Off-Campus', label: 'Off-campus' },
+];
 
 interface TooltipPayload {
   payload: { name: string; value: number };
@@ -42,15 +50,23 @@ export default function Dashboard() {
   const [journeys, setJourneys] = useState<ApplicationJourney[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [type, setType] = useState<ApplicationTypeFilter>('all');
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const fetchAll = () =>
-    Promise.all([analyticsService.getDashboardStats(), experienceService.getMyJourneys()])
+  const fetchAll = (t: ApplicationTypeFilter) =>
+    Promise.all([analyticsService.getDashboardStats(t), experienceService.getMyJourneys()])
       .then(([s, j]) => { setStats(s); setJourneys(j); })
       .catch(() => setFailed(true))
       .finally(() => setLoading(false));
-  useEffect(() => { fetchAll(); }, []);
-  const load = () => { setLoading(true); setFailed(false); fetchAll(); };
+  useEffect(() => { fetchAll('all'); }, []);
+  const load = () => { setLoading(true); setFailed(false); fetchAll(type); };
+  const selectType = (t: ApplicationTypeFilter) => {
+    if (t === type) return;
+    setType(t);
+    setLoading(true);
+    fetchAll(t);
+  };
+  const shownJourneys = type === 'all' ? journeys : journeys.filter(j => (j.applicationType ?? 'On-Campus') === type);
 
 
   const outcomeVariant = (outcome: string) => {
@@ -72,7 +88,8 @@ export default function Dashboard() {
     );
   }
 
-  if (loading || !stats) {
+  // Skeleton only on first load; switching the type keeps the page and dims it
+  if (!stats) {
     return (
       <div className="space-y-6">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -101,7 +118,7 @@ export default function Dashboard() {
   }
 
   return (
-    <div ref={containerRef} className="space-y-6 animate-fade-in relative" style={{ willChange: 'transform' }}>
+    <div ref={containerRef} aria-busy={loading} className={`space-y-6 animate-fade-in relative transition-opacity ${loading ? 'opacity-60' : ''}`} style={{ willChange: 'transform' }}>
 
       {/* Welcome Header */}
       <Reveal delay={0} className="relative z-10">
@@ -111,6 +128,14 @@ export default function Dashboard() {
               Welcome back, {user?.anonymizedId || 'Student'}
             </h1>
             <p className="text-surface-400 mt-1 animate-fade-in" style={{ animationDelay: '200ms', animationFillMode: 'both' }}>Here's your placement journey at a glance</p>
+          </div>
+          <div role="radiogroup" aria-label="Which applications" className="ml-auto mr-3 flex rounded-full border border-white/10 p-0.5 text-xs" id="dashboard-type">
+            {TYPE_OPTIONS.map(o => (
+              <button key={o.value} role="radio" aria-checked={type === o.value} onClick={() => selectType(o.value)}
+                className={`rounded-full px-3 py-1 font-medium transition-colors ${type === o.value ? 'bg-surface-100 text-surface-950' : 'text-surface-300 hover:text-surface-100'}`}>
+                {o.label}
+              </button>
+            ))}
           </div>
           <button
             onClick={() => navigate('/log-experience')}
@@ -235,6 +260,14 @@ export default function Dashboard() {
         </div>
       </Reveal>
 
+      {/* Insights Row */}
+      <Reveal delay={250}>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2"><RejectionPatternsCard /></div>
+          <PlacementCard />
+        </div>
+      </Reveal>
+
       {/* Bottom Row */}
       <Reveal delay={300}>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -272,10 +305,10 @@ export default function Dashboard() {
               </button>
             </div>
             <div className="space-y-2 relative z-10">
-              {journeys.length === 0 && (
+              {shownJourneys.length === 0 && (
                 <p className="py-6 text-center text-sm text-surface-400">No applications logged yet.</p>
               )}
-              {journeys.slice(0, 5).map((journey, i) => (
+              {shownJourneys.slice(0, 5).map((journey, i) => (
                 <Reveal key={journey.id} delay={i * 80} className="flex items-center justify-between p-3 rounded-md hover:bg-white/[0.06] transition-colors animate-slide-in-right" style={{ animationFillMode: 'both' }}>
                   <div className="flex items-center gap-3">
                     <div className="w-8 h-8 rounded-lg bg-surface-700 flex items-center justify-center text-xs font-semibold text-primary-300 transition-transform">

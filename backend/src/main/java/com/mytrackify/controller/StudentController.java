@@ -1,5 +1,14 @@
 package com.mytrackify.controller;
 
+import com.mytrackify.dto.response.StudentViews.SettingsView;
+import com.mytrackify.notify.NotificationStream;
+import com.mytrackify.service.AccountService;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import java.util.Map;
 import com.mytrackify.dto.request.UpdateProfileRequest;
 import com.mytrackify.dto.response.ApiResponse;
 import com.mytrackify.dto.response.StudentViews.NotificationFeed;
@@ -19,10 +28,15 @@ public class StudentController {
 
     private final InsightsService insightsService;
     private final NotificationService notificationService;
+    private final NotificationStream notificationStream;
+    private final AccountService accountService;
 
-    public StudentController(InsightsService insightsService, NotificationService notificationService) {
+    public StudentController(InsightsService insightsService, NotificationService notificationService,
+                             NotificationStream notificationStream, AccountService accountService) {
         this.insightsService = insightsService;
         this.notificationService = notificationService;
+        this.notificationStream = notificationStream;
+        this.accountService = accountService;
     }
 
     @GetMapping("/me")
@@ -62,5 +76,48 @@ public class StudentController {
     public ResponseEntity<ApiResponse<String>> markRead(@AuthenticationPrincipal Student student) {
         notificationService.markAllRead(student.getId());
         return ResponseEntity.ok(ApiResponse.success("ok"));
+    }
+
+    /** Live "you have something new" pushes for the bell (Server-Sent Events). */
+    @GetMapping(value = "/me/notifications/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> stream(@AuthenticationPrincipal Student student) {
+        return ResponseEntity.ok()
+                .header("X-Accel-Buffering", "no") // tell nginx not to buffer the stream
+                .header(HttpHeaders.CACHE_CONTROL, "no-cache")
+                .body(notificationStream.subscribe(student));
+    }
+
+    // ── Settings & data rights ──
+
+    public record SettingsRequest(@NotNull Boolean emailInstant, @NotNull Boolean emailDigest) {}
+
+    public record DeleteAccountRequest(@NotBlank String password) {}
+
+    @GetMapping("/me/settings")
+    public ResponseEntity<ApiResponse<SettingsView>> settings(@AuthenticationPrincipal Student student) {
+        return ResponseEntity.ok(ApiResponse.success(accountService.getSettings(student.getId())));
+    }
+
+    @PutMapping("/me/settings")
+    public ResponseEntity<ApiResponse<SettingsView>> updateSettings(
+            @AuthenticationPrincipal Student student, @Valid @RequestBody SettingsRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(
+                accountService.updateSettings(student.getId(), request.emailInstant(), request.emailDigest()),
+                "Settings saved"));
+    }
+
+    /** Download everything stored about me as JSON. */
+    @GetMapping("/me/export")
+    public ResponseEntity<Map<String, Object>> export(@AuthenticationPrincipal Student student) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"mytrackify-data.json\"")
+                .body(accountService.export(student.getId()));
+    }
+
+    @DeleteMapping("/me")
+    public ResponseEntity<ApiResponse<String>> deleteMe(
+            @AuthenticationPrincipal Student student, @Valid @RequestBody DeleteAccountRequest request) {
+        accountService.deleteAccount(student.getId(), request.password());
+        return ResponseEntity.ok(ApiResponse.success("deleted", "Your account and data were deleted"));
     }
 }

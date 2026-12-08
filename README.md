@@ -2,76 +2,91 @@
 
 > A knowledge retention and analytics system that prevents placement preparation intelligence from vanishing when seniors graduate.
 
-## Project Structure
+Students log each interview round they sat (questions, topics, difficulty, outcome). Everyone else gets the
+company's real process, round-by-round elimination rates, searchable experiences, readiness against students
+like them, and patterns in their own rejections. A separate admin console handles moderation, roles and broadcasts.
 
-```
-MyTrackify/
-├── frontend/          # React + TypeScript + Vite + Tailwind CSS
-│   ├── src/
-│   │   ├── components/   # Reusable UI components
-│   │   ├── pages/        # Route-level page components
-│   │   ├── services/     # API service layer (currently mock data)
-│   │   ├── hooks/        # Custom React hooks
-│   │   └── types/        # TypeScript type definitions
-│   └── ...
-├── backend/           # Spring Boot 3.5 + Java 25
-│   ├── src/main/java/com/mytrackify/
-│   │   ├── controller/   # REST API controllers
-│   │   ├── service/      # Business logic
-│   │   ├── repository/   # JPA repositories
-│   │   ├── entity/       # JPA entities
-│   │   ├── dto/          # Data Transfer Objects
-│   │   ├── security/     # JWT authentication
-│   │   ├── config/       # Spring configuration
-│   │   └── exception/    # Error handling
-│   └── src/main/resources/
-│       ├── application.yml
-│       └── db/migration/  # Flyway SQL migrations
-└── CAMPUS_PLACEMENT_INTELLIGENCE_PLATFORM.md  # Full specification
-```
-
-## Quick Start
-
-### Frontend (currently runs with mock data — no backend needed)
+## Quick start (everything in Docker)
 
 ```bash
-cd frontend
-npm install
-npm run dev
-# Open http://localhost:3000
+docker compose up --build
 ```
 
-### Backend (requires Java 25 + Maven)
+| What            | Where                    |
+|-----------------|--------------------------|
+| App             | http://localhost:3000    |
+| API             | http://localhost:8080    |
+| Mailpit (email) | http://localhost:8025    |
+
+The stack is Postgres (with pgvector), Elasticsearch, Mailpit, the Spring Boot API and nginx serving the SPA.
+Mailpit catches every email the app sends, so nothing leaves your machine.
+
+To get an admin account, set these before the first start (for example in a `.env` file):
 
 ```bash
-cd backend
-./mvnw spring-boot:run
-# API available at http://localhost:8080
+APP_BOOTSTRAP_ADMIN_EMAIL=admin@example.com
+APP_BOOTSTRAP_ADMIN_PASSWORD=change-me
 ```
 
-## Tech Stack
+`docker compose down -v` wipes the database and search index.
 
-| Layer     | Technology                         |
-|-----------|------------------------------------|
-| Frontend  | React 18, TypeScript, Vite, Tailwind CSS, Recharts |
-| Backend   | Spring Boot 3.5, Java 25, Spring Data JPA, Spring Security |
-| Database  | PostgreSQL 15+ (H2 for development) |
-| Auth      | JWT (BCrypt password hashing)      |
+## Running pieces locally
 
-## Current Status
+```bash
+# Backend on H2 in-memory (no Docker needed): http://localhost:8080
+cd backend && ./mvnw spring-boot:run
 
-- ✅ Frontend — Complete with mock data (all MVP pages functional)
-- ✅ Backend — Project structure with entities, controllers, services ready
-- ⏳ Database — PostgreSQL setup pending (using H2 in-memory for dev)
-- ⏳ API Integration — Wire frontend to real backend APIs
+# Frontend dev server with hot reload, proxies /api to :8080: http://localhost:3000
+cd frontend && npm install && npm run dev
+```
+
+## Tests
+
+```bash
+cd backend && ./mvnw test          # JUnit: services, search, digest, security
+cd frontend && npm test            # Vitest: components, search, SSE parsing, helpers
+cd frontend && npm run lint
+```
+
+CI (`.gitlab-ci.yml`) runs the same commands, then builds and pushes the images.
 
 ## Features
 
-- **Dashboard** — Application stats, charts, recent activity
-- **Company Library** — Search/filter companies, view processes & experiences
-- **Log Experience** — Multi-step form for logging interview experiences
-- **Analytics** — Readiness calculator, skill radar, cohort comparison
-- **Profile** — Student profile with coding stats and application history
+**Students**
+- **Dashboard**: applications, offers and outcomes, filterable to on-campus or off-campus.
+  - **Rejection patterns**: rounds where you were rejected 2+ times, compared with the campus elimination rate and with students like you, plus the topics your failures share.
+  - **Batch placement**: placed through campus drives vs placed through any channel (the "honest" rate that counts off-campus offers).
+- **Company pages**: the process students actually went through, elimination per round, experiences (with helpful votes, "verified" badges and warnings on data over a year old), and **reported offers** as a median, range and distribution.
+- **Search experiences**: full-text search over every logged round, with filters for topic, round, company, difficulty and outcome. The header search jumps here too.
+- **Readiness**: compares your self-rated skills with students who were selected at a company.
+- **Saved companies and notifications**: the bell updates live (Server-Sent Events) with admin announcements and new experiences at companies you saved.
+- **Settings**: opt in to instant emails and a weekly digest, download all your data as JSON, delete your account.
+
+**Admins**: overview and placement report (including the honest placement rate), moderation (verify, flag, merge, tag), roles, audit log, broadcasts to everyone or a batch.
+
+## Privacy rules built in
+
+- Public views show only anonymised IDs.
+- Offer figures need at least 5 reports at a company (k-anonymity), are shown only as ranges, and only to students who logged 2+ applications.
+- Students can export or delete their data. Deleting removes their experiences and recalculates company statistics.
+- Company statistics are computed from real logs only.
+
+## Architecture notes
+
+| Layer    | Technology |
+|----------|------------|
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS v4, Recharts; pages are lazy-loaded |
+| Backend  | Spring Boot 3.5, Java 25, Spring Data JPA, Spring Security (JWT) |
+| Database | PostgreSQL 16 + pgvector; schema owned by Flyway (`backend/src/main/resources/db/migration`). H2 for the dev profile and tests |
+| Search   | Elasticsearch 8 (`APP_SEARCH_ENGINE=elasticsearch`); falls back to a database search if it's missing or down |
+| Email    | Any SMTP server (`SPRING_MAIL_HOST`); without one, email is skipped |
+
+- **Migrations**: databases created before Flyway was adopted are baselined at V1 automatically. On Postgres, Hibernate only validates the schema.
+- **Similarity**: "students like you" uses cosine similarity over skills and practice stats. On Postgres it runs in SQL with pgvector; elsewhere the same calculation runs in memory.
+- **Search index**: the database stays the source of truth. The index is rebuilt at startup and every 10 minutes, and individual experiences are re-synced right after they change.
+- **Live notifications**: notifications are pushed to the browser over Server-Sent Events. The list of connected browsers is kept in memory on each server, so with several backend replicas you need Postgres LISTEN/NOTIFY or Redis to fan pushes out between them.
+
+Full product spec: [CAMPUS_PLACEMENT_INTELLIGENCE_PLATFORM.md](CAMPUS_PLACEMENT_INTELLIGENCE_PLATFORM.md) · Admin RBAC: [ADMIN_ROLE_HIERARCHY_AND_RBAC.md](ADMIN_ROLE_HIERARCHY_AND_RBAC.md)
 
 ## License
 

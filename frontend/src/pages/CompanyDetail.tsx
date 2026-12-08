@@ -4,6 +4,8 @@ import { ArrowLeft, Globe, MapPin, Calendar, Users, Trophy, TrendingUp, Bookmark
 import ProcessTimeline from '../components/company/ProcessTimeline';
 import ExperienceCard from '../components/company/ExperienceCard';
 import SuccessRateChart from '../components/analytics/SuccessRateChart';
+import CompensationCard from '../components/company/CompensationCard';
+import { basedOn } from '../utils/trust';
 import Badge from '../components/common/Badge';
 import { companyService } from '../services/companyService';
 import { studentService } from '../services/studentService';
@@ -117,10 +119,15 @@ export default function CompanyDetail() {
           </div>
           <div>
             <p className="text-xs text-surface-400 flex items-center gap-1"><TrendingUp className="w-3 h-3" />Success Rate</p>
-            <p className="text-xl font-semibold text-white mt-0.5">{company.avgSuccessRate}%</p>
+            <p className="text-xl font-semibold text-white mt-0.5">
+              {company.totalApplications === 0 ? '—' : `${company.avgSuccessRate}%`}
+            </p>
+            <p className="text-[11px] text-surface-500 mt-0.5">
+              {company.totalApplications === 0 ? 'No applications logged yet' : basedOn(company.totalApplications, 'application')}
+            </p>
           </div>
           <div>
-            <p className="text-xs text-surface-400">Avg CTC</p>
+            <p className="text-xs text-surface-400">Listed CTC</p>
             <p className="text-xl font-semibold text-gradient mt-0.5">{company.avgCtcRange}</p>
           </div>
         </div>
@@ -162,6 +169,8 @@ export default function CompanyDetail() {
           )}
         </div>
       </div>
+
+      <CompensationCard companyId={company.id} />
 
       {/* Experiences Section */}
       <div>

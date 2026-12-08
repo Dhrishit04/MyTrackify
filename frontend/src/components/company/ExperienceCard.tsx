@@ -1,28 +1,33 @@
-import { ThumbsUp, Star, Shield, Calendar, ChevronDown, ChevronUp } from 'lucide-react';
+import { ThumbsUp, Star, ShieldCheck, Calendar, ChevronDown, ChevronUp, History } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import Badge from '../common/Badge';
 import { experienceService } from '../../services/experienceService';
+import { staleNote } from '../../utils/trust';
 import type { InterviewExperience } from '../../types';
 
 interface ExperienceCardProps {
   experience: InterviewExperience;
   index?: number;
+  /** Show which company it's from (search results mix companies) */
+  showCompany?: boolean;
 }
 
-export default function ExperienceCard({ experience, index = 0 }: ExperienceCardProps) {
+export default function ExperienceCard({ experience, index = 0, showCompany = false }: ExperienceCardProps) {
   const [expanded, setExpanded] = useState(false);
-  const [liked, setLiked] = useState(false);
+  const [liked, setLiked] = useState(!!experience.votedByMe);
   const [helpfulCount, setHelpfulCount] = useState(experience.helpfulCount);
+  const stale = staleNote(experience.createdAt);
 
   const handleLike = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (liked) return;
-    // Optimistic: show the vote now, take the server's count when it answers, undo if it fails
-    setLiked(true);
-    setHelpfulCount(prev => prev + 1);
-    experienceService.upvoteExperience(experience.id)
+    // Optimistic toggle: show it now, take the server's count when it answers, undo if it fails
+    const next = !liked;
+    setLiked(next);
+    setHelpfulCount(prev => prev + (next ? 1 : -1));
+    experienceService.setHelpful(experience.id, next)
       .then(r => setHelpfulCount(r.helpfulCount))
-      .catch(() => { setLiked(false); setHelpfulCount(prev => prev - 1); });
+      .catch(() => { setLiked(!next); setHelpfulCount(prev => prev + (next ? -1 : 1)); });
   };
 
   const renderStars = (rating: number) => {
@@ -54,12 +59,21 @@ export default function ExperienceCard({ experience, index = 0 }: ExperienceCard
                 {experience.studentAnonymizedId}
               </span>
               {experience.verified && (
-                <div className="flex items-center gap-0.5 text-accent-400" title="Verified experience">
-                  <Shield className="w-3.5 h-3.5" />
-                </div>
+                <span className="inline-flex items-center gap-1 rounded-full bg-accent-500/10 px-2 py-0.5 text-[11px] font-medium text-accent-400"
+                  title="The placement cell checked this experience">
+                  <ShieldCheck className="w-3 h-3" /> Verified by placement cell
+                </span>
               )}
             </div>
             <div className="flex items-center gap-2 text-xs text-surface-400">
+              {showCompany && experience.companyId && (
+                <>
+                  <Link to={`/companies/${experience.companyId}`} className="font-medium text-surface-200 hover:text-white">
+                    {experience.companyName}
+                  </Link>
+                  <span>•</span>
+                </>
+              )}
               <span>Round {experience.roundNumber} · {experience.roundType}</span>
               <span>•</span>
               <Calendar className="w-3 h-3" />
@@ -75,6 +89,12 @@ export default function ExperienceCard({ experience, index = 0 }: ExperienceCard
           </div>
         </div>
       </div>
+
+      {stale && (
+        <p className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-warning-500/10 px-2.5 py-1 text-xs text-warning-400">
+          <History className="w-3.5 h-3.5" /> {stale}
+        </p>
+      )}
 
       {/* Topics */}
       <div className="flex flex-wrap gap-1.5 mb-3">
@@ -110,6 +130,8 @@ export default function ExperienceCard({ experience, index = 0 }: ExperienceCard
               : 'hover:bg-white/[0.08] text-surface-400 hover:text-surface-200'
           }`}
           id={`upvote-exp-${experience.id}`}
+          aria-pressed={liked}
+          title={liked ? 'Remove your helpful vote' : 'Mark as helpful'}
         >
           <ThumbsUp className={`w-4 h-4 ${liked ? 'fill-current' : ''}`} />
           <span className="font-medium">{helpfulCount}</span>

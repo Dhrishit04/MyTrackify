@@ -1,5 +1,5 @@
 import api from './api';
-import type { Company, CompanyWithProcess, CompanyFilters, InterviewExperience, RoundStats } from '../types';
+import type { Company, CompanyWithProcess, CompanyFilters, CompensationStats, InterviewExperience, RoundStats } from '../types';
 
 // The API stores typical roles as "SDE,PM"; the UI wants a list.
 type ApiCompany = Omit<Company, 'typicalRoles' | 'avgSuccessRate'> & { typicalRoles: string | null; avgSuccessRate: number | null };
@@ -74,5 +74,10 @@ export const companyService = {
         isCurrent: true,
       },
     };
+  },
+
+  async getCompensation(id: number): Promise<CompensationStats> {
+    const res = await api.get(`/companies/${id}/compensation`);
+    return res.data.data;
   },
 };

@@ -255,6 +255,13 @@ export default function AdminPanel() {
                 <h3 className="text-sm font-semibold text-white">Placement Success Rate by Company</h3>
                 <span className="text-xs text-surface-400">Overall: {placementReport.successRate}%</span>
               </div>
+              {placementReport.honestPlacementRate !== undefined && (
+                <p className="mb-4 text-xs text-surface-300" id="honest-placement">
+                  Students placed through campus drives: <span className="font-medium text-surface-100">{placementReport.onCampusPlacementRate}%</span>
+                  {' · '}through any channel (incl. off-campus): <span className="font-medium text-surface-100">{placementReport.honestPlacementRate}%</span>
+                  {placementReport.offCampusApplications ? ` · ${placementReport.offCampusApplications} off-campus applications logged` : ''}
+                </p>
+              )}
               <div className="space-y-2">
                 {placementReport.byCompany.slice(0, 10).map((c: PlacementCompanyStat) => (
                   <div key={c.company} className="flex items-center gap-3">

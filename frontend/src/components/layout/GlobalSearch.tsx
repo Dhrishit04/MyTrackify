@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Building2, Search } from 'lucide-react';
+import { ArrowRight, Building2, MessagesSquare, Search } from 'lucide-react';
 import { companyService, matchesCompany } from '../../services/companyService';
 import type { Company } from '../../types';
 
-/** Header search: live company matches (name, sector, role); Enter opens the first match or the filtered library. */
+/**
+ * Header search: live company matches (name, sector, role), then two jump rows:
+ * the filtered company library and a full-text search of interview experiences.
+ */
 export default function GlobalSearch() {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
@@ -16,8 +19,8 @@ export default function GlobalSearch() {
 
   const q = query.trim();
   const results = q && companies ? companies.filter(c => matchesCompany(c, q)).slice(0, 6) : [];
-  // Last row is always "See all results"
-  const rowCount = q ? results.length + 1 : 0;
+  // The last two rows are always "See all companies" and "Search experiences"
+  const rowCount = q ? results.length + 2 : 0;
 
   useEffect(() => {
     const outside = (e: MouseEvent) => {
@@ -39,7 +42,12 @@ export default function GlobalSearch() {
     navigate(path);
   };
   const seeAll = () => go(`/companies?search=${encodeURIComponent(q)}`);
-  const choose = (i: number) => (i < results.length ? go(`/companies/${results[i].id}`) : seeAll());
+  const searchExperiences = () => go(`/experiences?q=${encodeURIComponent(q)}`);
+  const choose = (i: number) => {
+    if (i < results.length) go(`/companies/${results[i].id}`);
+    else if (i === results.length) seeAll();
+    else searchExperiences();
+  };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') { setOpen(false); inputRef.current?.blur(); return; }
@@ -61,7 +69,7 @@ export default function GlobalSearch() {
         aria-expanded={open && !!q}
         aria-controls="global-search-results"
         aria-autocomplete="list"
-        placeholder="Search companies, sectors, roles…"
+        placeholder="Search companies, roles, interview questions…"
         value={query}
         onFocus={() => { loadOnce(); setOpen(true); }}
         onChange={e => { setQuery(e.target.value); setActive(0); setOpen(true); }}
@@ -90,7 +98,12 @@ export default function GlobalSearch() {
           <li role="option" aria-selected={active === results.length}
             onMouseEnter={() => setActive(results.length)} onMouseDown={e => e.preventDefault()} onClick={seeAll}
             className={`mt-1 flex cursor-pointer items-center gap-2 rounded-full border-t border-white/[0.06] px-3 py-2 text-xs ${active === results.length ? 'bg-white/10 text-surface-50' : 'text-surface-300'}`}>
-            See all results for “{q}” <ArrowRight className="ml-auto h-3.5 w-3.5" />
+            See all companies matching “{q}” <ArrowRight className="ml-auto h-3.5 w-3.5" />
+          </li>
+          <li role="option" aria-selected={active === results.length + 1} id="global-search-experiences"
+            onMouseEnter={() => setActive(results.length + 1)} onMouseDown={e => e.preventDefault()} onClick={searchExperiences}
+            className={`flex cursor-pointer items-center gap-2 rounded-full px-3 py-2 text-xs ${active === results.length + 1 ? 'bg-white/10 text-surface-50' : 'text-surface-300'}`}>
+            <MessagesSquare className="h-3.5 w-3.5" /> Search interview experiences for “{q}” <ArrowRight className="ml-auto h-3.5 w-3.5" />
           </li>
         </ul>
       )}

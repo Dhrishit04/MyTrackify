@@ -6,7 +6,8 @@
 #
 # App:      http://localhost:3000   (nginx serves the SPA, proxies /api → backend)
 # Backend:  http://localhost:8080
-# Postgres stays on the internal network (a host Postgres often owns 5432).
+# Mailpit:  http://localhost:8025   (catches every email the app sends; nothing leaves your machine)
+# Postgres and Elasticsearch stay on the internal network.
 #
 # Defaults below are for local use only. Override any of them in a .env file.
 # ============================================
@@ -15,7 +16,8 @@ name: mytrackify
 
 services:
   db:
-    image: postgres:16-alpine
+    # Postgres 16 + the pgvector extension (student similarity). Same data format as postgres:16.
+    image: pgvector/pgvector:pg16
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-mytrackify}
@@ -29,6 +31,27 @@ services:
       timeout: 5s
       retries: 10
 
+  search:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.18.8
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"   # internal network only; never publish this port
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 18
+
+  mail:
+    image: axllent/mailpit:v1.27
+    restart: unless-stopped
+    ports:
+      - "${MAILPIT_PORT:-8025}:8025"
+
   backend:
     build:
       context: ./backend
@@ -37,6 +60,10 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      search:
+        condition: service_healthy
+      mail:
+        condition: service_started
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-mytrackify}
@@ -45,6 +72,14 @@ services:
       APP_JWT_SECRET: ${JWT_SECRET:-mytrackify-local-compose-jwt-secret-key-at-least-256-bits-long}
       APP_BOOTSTRAP_ADMIN_EMAIL: ${APP_BOOTSTRAP_ADMIN_EMAIL:-}
       APP_BOOTSTRAP_ADMIN_PASSWORD: ${APP_BOOTSTRAP_ADMIN_PASSWORD:-}
+      # Search: Elasticsearch, falling back to Postgres if it's down
+      APP_SEARCH_ENGINE: elasticsearch
+      SPRING_ELASTICSEARCH_URIS: http://search:9200
+      # Email goes to Mailpit; point these at a real SMTP server to send for real
+      SPRING_MAIL_HOST: ${SMTP_HOST:-mail}
+      SPRING_MAIL_PORT: ${SMTP_PORT:-1025}
+      APP_BASE_URL: http://localhost:${FRONTEND_PORT:-3000}
+      APP_DIGEST_CRON: ${APP_DIGEST_CRON:-0 0 9 * * MON}
     ports:
       - "${BACKEND_PORT:-8080}:8080"
     healthcheck:
@@ -67,3 +102,4 @@ services:
 
 volumes:
   pgdata:
+  esdata:

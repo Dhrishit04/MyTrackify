@@ -1,5 +1,6 @@
 package com.mytrackify.config;
 
+import jakarta.servlet.DispatcherType;
 import com.mytrackify.security.JwtAuthFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -44,6 +45,9 @@ public class SecurityConfig {
             // Missing/expired/invalid token -> 401 (default is 403), so the frontend logs the user out.
             .exceptionHandling(ex -> ex.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
             .authorizeHttpRequests(auth -> auth
+                // The notification stream (SSE) finishes on an async dispatch; the original request
+                // was already authenticated, and stateless sessions can't re-authenticate the dispatch.
+                .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                 .requestMatchers(
                     "/api/v1/auth/**",
                     "/h2-console/**", // only registered in the dev profile

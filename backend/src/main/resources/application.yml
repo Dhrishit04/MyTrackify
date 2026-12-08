@@ -12,10 +12,8 @@ spring:
   profiles:
     active: dev
 
-  # Flyway is disabled globally. The schema is managed via JPA ddl-auto,
-  # and the only migration script (V1) is PostgreSQL-specific. Disabling
-  # it here prevents Flyway from auto-running that Postgres script against
-  # the embedded H2 datasource when no specific profile document is active.
+  # Flyway is off by default: the migrations are PostgreSQL-specific, so the
+  # H2 dev profile builds its schema with ddl-auto. The prod profile turns it on.
   flyway:
     enabled: false
 
@@ -47,6 +45,17 @@ app:
     backup:
       email: ${APP_BACKUP_ADMIN_EMAIL:}
       password: ${APP_BACKUP_ADMIN_PASSWORD:}
+  search:
+    # database (default) or elasticsearch. Elasticsearch falls back to the database if it's unreachable.
+    engine: ${APP_SEARCH_ENGINE:database}
+  knn:
+    pgvector: false
+  mail:
+    from: ${APP_MAIL_FROM:MyTrackify <no-reply@mytrackify.local>}
+    # Links in emails point here
+    base-url: ${APP_BASE_URL:http://localhost:3000}
+  digest:
+    cron: ${APP_DIGEST_CRON:0 0 9 * * MON}
 
 # Server
 server:
@@ -66,6 +75,12 @@ management:
   endpoint:
     health:
       show-details: when-authorized
+  # Search and mail are optional services; their outage mustn't mark the API unhealthy.
+  health:
+    elasticsearch:
+      enabled: false
+    mail:
+      enabled: false
 
 ---
 # ============================================
@@ -109,9 +124,16 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME:mytrackify_admin}
     password: ${SPRING_DATASOURCE_PASSWORD}
 
+  # Flyway owns the Postgres schema (src/main/resources/db/migration); Hibernate only checks it.
+  # Databases created earlier by ddl-auto have no history table, so they're baselined at V1.
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    baseline-version: 1
+
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: validate
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
@@ -120,6 +142,9 @@ spring:
 app:
   jwt:
     secret: ${APP_JWT_SECRET}  # required in prod — startup fails if unset
+  # Readiness KNN in Postgres (needs the pgvector extension, see V3 migration)
+  knn:
+    pgvector: ${APP_KNN_PGVECTOR:true}
 
 logging:
   level:

@@ -15,4 +15,8 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     @Query("SELECT n FROM Notification n WHERE n.recipientGroup IN :groups OR n.recipientStudentId = :studentId " +
            "ORDER BY n.createdAt DESC")
     List<Notification> findForStudent(Collection<String> groups, Long studentId, Pageable pageable);
+
+    List<Notification> findByRecipientStudentId(Long studentId);
+
+    long deleteByRecipientStudentId(Long studentId);
 }

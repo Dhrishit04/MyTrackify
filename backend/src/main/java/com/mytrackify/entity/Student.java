@@ -82,6 +82,16 @@ public class Student {
     @Column(name = "notifications_seen_at")
     private LocalDateTime notificationsSeenAt;
 
+    /** Opt-in: email me when someone logs an experience at a company I saved. */
+    @Builder.Default
+    @Column(name = "email_instant", nullable = false)
+    private Boolean emailInstant = false;
+
+    /** Opt-in: Monday summary of new experiences at my saved companies. */
+    @Builder.Default
+    @Column(name = "email_digest", nullable = false)
+    private Boolean emailDigest = false;
+
     @PrePersist
     protected void onCreate() {
         this.createdAt = LocalDateTime.now();

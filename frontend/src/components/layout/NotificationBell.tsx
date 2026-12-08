@@ -2,10 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bell } from 'lucide-react';
 import { studentService } from '../../services/studentService';
+import { subscribeToNotifications } from '../../services/notificationStream';
 import type { NotificationFeed } from '../../types';
-
-// ponytail: polls once a minute; switch to SSE/websocket if notifications need to be instant
-const POLL_MS = 60_000;
 
 const timeAgo = (iso: string) => {
   const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
@@ -24,12 +22,13 @@ export default function NotificationBell() {
   useEffect(() => {
     const load = () => studentService.getNotifications().then(setFeed).catch(() => {});
     load();
-    const id = setInterval(load, POLL_MS);
+    // The server pushes "something new" over SSE; re-read the feed when it does
+    const stop = subscribeToNotifications(load);
     const outside = (e: MouseEvent) => {
       if (!boxRef.current?.contains(e.target as Node)) setOpen(false);
     };
     document.addEventListener('mousedown', outside);
-    return () => { clearInterval(id); document.removeEventListener('mousedown', outside); };
+    return () => { stop(); document.removeEventListener('mousedown', outside); };
   }, []);
 
   const toggle = () => {

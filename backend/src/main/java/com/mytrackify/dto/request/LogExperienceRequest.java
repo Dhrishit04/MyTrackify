@@ -1,5 +1,9 @@
 package com.mytrackify.dto.request;
 
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -19,6 +23,14 @@ public class LogExperienceRequest {
 
     @NotBlank(message = "Final outcome is required")
     private String finalOutcome = "In Progress";
+
+    /** Offer in LPA; kept only when finalOutcome is Selected. Shown to others only as k-anonymous ranges. */
+    @DecimalMin(value = "0.5", message = "Offer must be at least 0.5 LPA")
+    @DecimalMax(value = "200", message = "Offer must be at most 200 LPA")
+    private BigDecimal compensationOffered;
+
+    @Size(max = 100, message = "Role must be at most 100 characters")
+    private String roleOffered;
 
     @NotEmpty(message = "At least one round is required")
     private List<@Valid RoundData> rounds;

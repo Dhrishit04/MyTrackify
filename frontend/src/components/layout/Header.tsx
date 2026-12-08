@@ -69,14 +69,14 @@ export default function Header() {
               <User className="h-4 w-4" strokeWidth={1.75} />
               My Profile
             </button>}
-            <button
-              onClick={() => setShowDropdown(false)}
+            {!isAdmin && <button
+              onClick={() => { navigate('/settings'); setShowDropdown(false); }}
               className="flex w-full items-center gap-2.5 px-3.5 py-2 text-[13px] text-surface-200 transition-colors hover:bg-white/[0.06]"
               id="menu-settings"
             >
               <Settings className="h-4 w-4" strokeWidth={1.75} />
               Settings
-            </button>
+            </button>}
             <hr className="my-1 border-white/[0.08]" />
             <button
               onClick={handleLogout}

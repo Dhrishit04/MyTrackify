@@ -2,6 +2,9 @@ package com.mytrackify.controller;
 
 import com.mytrackify.dto.response.ApiResponse;
 import com.mytrackify.entity.Company;
+import com.mytrackify.entity.Student;
+import com.mytrackify.dto.response.StudentViews.CompensationView;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import com.mytrackify.dto.response.StudentViews.ExperienceView;
 import com.mytrackify.dto.response.StudentViews.RoundStatsView;
 import com.mytrackify.service.CompanyService;
@@ -57,8 +60,16 @@ public class CompanyController {
     }
 
     @GetMapping("/{id}/experiences")
-    public ResponseEntity<ApiResponse<List<ExperienceView>>> getExperiences(@PathVariable Long id) {
-        return ResponseEntity.ok(ApiResponse.success(insightsService.getCompanyExperiences(id)));
+    public ResponseEntity<ApiResponse<List<ExperienceView>>> getExperiences(
+            @AuthenticationPrincipal Student student, @PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(insightsService.getCompanyExperiences(student.getId(), id)));
+    }
+
+    /** Offer ranges; only for contributors, and only once enough students reported one. */
+    @GetMapping("/{id}/compensation")
+    public ResponseEntity<ApiResponse<CompensationView>> getCompensation(
+            @AuthenticationPrincipal Student student, @PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(insightsService.getCompensation(student.getId(), id)));
     }
 
     @GetMapping("/{id}/round-stats")

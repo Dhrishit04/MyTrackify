@@ -12,4 +12,6 @@ public interface SavedCompanyRepository extends JpaRepository<SavedCompany, Long
     List<SavedCompany> findByCompanyId(Long companyId);
     boolean existsByStudentIdAndCompanyId(Long studentId, Long companyId);
     long deleteByStudentIdAndCompanyId(Long studentId, Long companyId);
+
+    long deleteByStudentId(Long studentId);
 }

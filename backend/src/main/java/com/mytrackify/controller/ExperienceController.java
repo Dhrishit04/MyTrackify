@@ -3,6 +3,9 @@ package com.mytrackify.controller;
 import com.mytrackify.dto.request.LogExperienceRequest;
 import com.mytrackify.dto.response.ApiResponse;
 import com.mytrackify.dto.response.StudentViews.JourneyView;
+import com.mytrackify.dto.response.StudentViews.SearchQuery;
+import com.mytrackify.dto.response.StudentViews.SearchResult;
+import com.mytrackify.search.ExperienceSearchService;
 import com.mytrackify.service.InsightsService;
 import java.util.List;
 import java.util.Map;
@@ -21,10 +24,13 @@ public class ExperienceController {
 
     private final InterviewService interviewService;
     private final InsightsService insightsService;
+    private final ExperienceSearchService searchService;
 
-    public ExperienceController(InterviewService interviewService, InsightsService insightsService) {
+    public ExperienceController(InterviewService interviewService, InsightsService insightsService,
+                                ExperienceSearchService searchService) {
         this.interviewService = interviewService;
         this.insightsService = insightsService;
+        this.searchService = searchService;
     }
 
     @PostMapping
@@ -44,7 +50,30 @@ public class ExperienceController {
     }
 
     @PostMapping("/{id}/helpful")
-    public ResponseEntity<ApiResponse<Map<String, Integer>>> helpful(@PathVariable Long id) {
-        return ResponseEntity.ok(ApiResponse.success(Map.of("helpfulCount", interviewService.markHelpful(id))));
+    public ResponseEntity<ApiResponse<Map<String, Integer>>> helpful(
+            @AuthenticationPrincipal Student student, @PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(Map.of("helpfulCount", interviewService.markHelpful(student.getId(), id))));
+    }
+
+    @DeleteMapping("/{id}/helpful")
+    public ResponseEntity<ApiResponse<Map<String, Integer>>> unhelpful(
+            @AuthenticationPrincipal Student student, @PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(Map.of("helpfulCount", interviewService.unmarkHelpful(student.getId(), id))));
+    }
+
+    /** Full-text search with facets over every visible experience. */
+    @GetMapping("/search")
+    public ResponseEntity<ApiResponse<SearchResult>> search(
+            @AuthenticationPrincipal Student student,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) List<String> topic,
+            @RequestParam(required = false) String roundType,
+            @RequestParam(required = false) Long companyId,
+            @RequestParam(required = false) String outcome,
+            @RequestParam(required = false) Integer difficulty,
+            @RequestParam(defaultValue = "0") int page) {
+        SearchQuery query = new SearchQuery(q, topic == null ? List.of() : topic, roundType, companyId, outcome,
+                difficulty, Math.max(page, 0), 20);
+        return ResponseEntity.ok(ApiResponse.success(searchService.search(student.getId(), query)));
     }
 }

@@ -2,8 +2,10 @@ package com.mytrackify.service;
 
 import com.mytrackify.dto.request.LogExperienceRequest;
 import com.mytrackify.entity.*;
+import com.mytrackify.event.DomainEvents;
 import com.mytrackify.exception.ResourceNotFoundException;
 import com.mytrackify.repository.*;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -22,19 +24,28 @@ public class InterviewService {
     private final InterviewExperienceRepository experienceRepository;
     private final InterviewProcessRepository processRepository;
     private final NotificationService notificationService;
+    private final CompanyService companyService;
+    private final ExperienceVoteRepository voteRepository;
+    private final ApplicationEventPublisher events;
 
     public InterviewService(ApplicationJourneyRepository journeyRepository,
                            StudentRepository studentRepository,
                            CompanyRepository companyRepository,
                            InterviewExperienceRepository experienceRepository,
                            InterviewProcessRepository processRepository,
-                           NotificationService notificationService) {
+                           NotificationService notificationService,
+                           CompanyService companyService,
+                           ExperienceVoteRepository voteRepository,
+                           ApplicationEventPublisher events) {
         this.journeyRepository = journeyRepository;
         this.studentRepository = studentRepository;
         this.companyRepository = companyRepository;
         this.experienceRepository = experienceRepository;
         this.processRepository = processRepository;
         this.notificationService = notificationService;
+        this.companyService = companyService;
+        this.voteRepository = voteRepository;
+        this.events = events;
     }
 
     @Transactional
@@ -66,6 +77,11 @@ public class InterviewService {
                 .finalRoundReached(request.getRounds().stream()
                         .mapToInt(LogExperienceRequest.RoundData::getRoundNumber).max().orElse(0))
                 .build();
+        if ("Selected".equals(request.getFinalOutcome())) {
+            journey.setCompensationOffered(request.getCompensationOffered());
+            String role = request.getRoleOffered();
+            journey.setRoleOffered(role == null || role.isBlank() ? null : role.trim());
+        }
 
         // Create round attempts and experiences
         for (LogExperienceRequest.RoundData roundData : request.getRounds()) {
@@ -91,16 +107,13 @@ public class InterviewService {
 
         ApplicationJourney saved = journeyRepository.save(journey);
 
-        // Keep the company's denormalised counters in step with what students log
-        company.setTotalApplications(nz(company.getTotalApplications()) + 1);
-        if ("Selected".equals(request.getFinalOutcome())) {
-            company.setTotalOffers(nz(company.getTotalOffers()) + 1);
-        }
-        company.setAvgSuccessRate(java.math.BigDecimal.valueOf(
-                nz(company.getTotalOffers()) * 100.0 / company.getTotalApplications())
-                .setScale(2, java.math.RoundingMode.HALF_UP));
-        companyRepository.save(company);
+        journeyRepository.flush(); // so the recount below includes this journey
+        companyService.refreshStats(company);
         notificationService.notifySavers(company, studentId);
+        events.publishEvent(new DomainEvents.ExperienceLogged(company.getId(), company.getName(), studentId));
+        events.publishEvent(new DomainEvents.ExperiencesChanged(saved.getRoundAttempts().stream()
+                .map(RoundAttempt::getExperience).filter(java.util.Objects::nonNull)
+                .map(InterviewExperience::getId).toList()));
         return saved;
     }
 
@@ -120,13 +133,28 @@ public class InterviewService {
                 });
     }
 
-    // no per-student dedupe, so one student can upvote repeatedly; add a votes table if it gets gamed
+    /** One vote per student; repeating it is a no-op. Returns the current count. */
     @Transactional
-    public int markHelpful(Long experienceId) {
+    public int markHelpful(Long studentId, Long experienceId) {
         InterviewExperience experience = experienceRepository.findById(experienceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Experience not found: " + experienceId));
-        experience.setHelpfulCount(nz(experience.getHelpfulCount()) + 1);
-        return experienceRepository.save(experience).getHelpfulCount();
+        if (!voteRepository.existsByStudentIdAndExperienceId(studentId, experienceId)) {
+            voteRepository.save(ExperienceVote.builder().studentId(studentId).experienceId(experienceId).build());
+            experience.setHelpfulCount(nz(experience.getHelpfulCount()) + 1);
+            experienceRepository.save(experience);
+        }
+        return nz(experience.getHelpfulCount());
+    }
+
+    @Transactional
+    public int unmarkHelpful(Long studentId, Long experienceId) {
+        InterviewExperience experience = experienceRepository.findById(experienceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Experience not found: " + experienceId));
+        if (voteRepository.deleteByStudentIdAndExperienceId(studentId, experienceId) > 0) {
+            experience.setHelpfulCount(Math.max(0, nz(experience.getHelpfulCount()) - 1));
+            experienceRepository.save(experience);
+        }
+        return nz(experience.getHelpfulCount());
     }
 
     @Transactional
@@ -143,6 +171,7 @@ public class InterviewService {
                 .orElseThrow(() -> new ResourceNotFoundException("Experience not found: " + experienceId));
         experience.setFlagged(true);
         experience.setFlagReason(reason);
+        events.publishEvent(new DomainEvents.ExperiencesChanged(List.of(experienceId)));
         return experienceRepository.save(experience);
     }
 
@@ -191,6 +220,7 @@ public class InterviewService {
             experienceRepository.save(dup);
         }
         primary.setHelpfulCount(totalHelpful);
+        events.publishEvent(new DomainEvents.ExperiencesChanged(duplicateIds));
         return experienceRepository.save(primary);
     }
 
@@ -245,6 +275,19 @@ public class InterviewService {
         report.put("totalOffers", totalOffers);
         report.put("successRate", Math.round(successRate * 100.0) / 100.0);
         report.put("byCompany", breakdown);
+
+        // Campus drives vs every channel (spec "honest placement rate"): distinct students, not offers
+        long students = studentRepository.count();
+        Set<Long> placedOnCampus = all.stream()
+                .filter(j -> "Selected".equals(j.getFinalOutcome()) && !"Off-Campus".equals(j.getApplicationType()))
+                .map(j -> j.getStudent().getId()).collect(Collectors.toSet());
+        Set<Long> placedAny = all.stream().filter(j -> "Selected".equals(j.getFinalOutcome()))
+                .map(j -> j.getStudent().getId()).collect(Collectors.toSet());
+        report.put("offCampusApplications", all.stream().filter(j -> "Off-Campus".equals(j.getApplicationType())).count());
+        report.put("studentsPlacedOnCampus", placedOnCampus.size());
+        report.put("studentsPlacedAnyChannel", placedAny.size());
+        report.put("onCampusPlacementRate", students == 0 ? 0 : Math.round(placedOnCampus.size() * 1000.0 / students) / 10.0);
+        report.put("honestPlacementRate", students == 0 ? 0 : Math.round(placedAny.size() * 1000.0 / students) / 10.0);
         return report;
     }
 

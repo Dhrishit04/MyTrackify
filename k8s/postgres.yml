@@ -24,7 +24,8 @@ spec:
     spec:
       containers:
         - name: postgres
-          image: postgres:16-alpine
+          # pgvector build of Postgres 16 (the V3 migration needs the extension)
+          image: pgvector/pgvector:pg16
           ports:
             - containerPort: 5432
               protocol: TCP

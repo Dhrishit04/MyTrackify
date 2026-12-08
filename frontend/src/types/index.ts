@@ -108,6 +108,12 @@ export interface PlacementReport {
   totalApplications: number;
   totalOffers: number;
   successRate: number;
+  offCampusApplications?: number;
+  studentsPlacedOnCampus?: number;
+  studentsPlacedAnyChannel?: number;
+  onCampusPlacementRate?: number;
+  /** Students placed through any channel (campus or off-campus) / all students */
+  honestPlacementRate?: number;
 }
 
 export interface ModerationQueueItem {
@@ -206,8 +212,11 @@ export interface InterviewExperience {
   studentAnonymizedId?: string;
   roundNumber?: number;
   roundType?: string;
+  companyId?: number;
   companyName?: string;
   outcome?: string;
+  /** The signed-in student already marked this helpful */
+  votedByMe?: boolean;
 }
 
 // --- Analytics ---
@@ -347,8 +356,97 @@ export interface LogExperienceRequest {
   applicationType: 'On-Campus' | 'Off-Campus';
   applicationDate: string;
   finalOutcome: 'Selected' | 'Rejected' | 'In Progress' | 'Withdrew';
+  /** Offer in LPA, only sent when Selected */
+  compensationOffered?: number;
+  roleOffered?: string;
   rounds: LogRoundData[];
 }
+
+// --- Experience search ---
+export interface SearchParams {
+  q?: string;
+  topic?: string[];
+  roundType?: string;
+  companyId?: number;
+  outcome?: string;
+  difficulty?: number;
+  page?: number;
+}
+
+export interface FacetValue {
+  value: string;
+  label: string;
+  count: number;
+}
+
+export type FacetName = 'topic' | 'roundType' | 'company' | 'difficulty' | 'outcome';
+
+export interface SearchResult {
+  items: InterviewExperience[];
+  total: number;
+  page: number;
+  pageSize: number;
+  facets: Partial<Record<FacetName, FacetValue[]>>;
+  engine: 'elasticsearch' | 'database';
+}
+
+// --- Insights ---
+export interface TopicShare {
+  topic: string;
+  count: number;
+  share: number;
+}
+
+export interface RejectionPattern {
+  roundNumber: number;
+  roundType: string;
+  rejections: number;
+  companies: number;
+  campusEliminationRate: number;
+  /** Pass rate of the students most like you at this round; absent when none reached it */
+  cohortPassRate?: number;
+  cohortSize: number;
+  yourPassRate: number;
+  commonTopics: TopicShare[];
+  recommendation: string;
+}
+
+export interface RejectionAnalysis {
+  totalRejections: number;
+  minRejections: number;
+  patterns: RejectionPattern[];
+}
+
+export interface PlacementStats {
+  batch: number;
+  batchStudents: number;
+  placedOnCampus: number;
+  placedOffCampusOnly: number;
+  onCampusRate: number;
+  honestRate: number;
+}
+
+/** Absent figures mean locked (not a contributor yet) or too few reports to stay anonymous. */
+export interface CompensationStats {
+  unlocked: boolean;
+  yourContributions: number;
+  contributionsRequired: number;
+  sampleSize: number;
+  minSampleSize: number;
+  median?: number;
+  low?: number;
+  high?: number;
+  distribution: ChartDataPoint[];
+}
+
+export interface StudentSettings {
+  emailInstant: boolean;
+  emailDigest: boolean;
+  /** False when the server has no SMTP configured */
+  emailAvailable: boolean;
+}
+
+export type ApplicationTypeFilter = 'all' | 'On-Campus' | 'Off-Campus';
 
 export interface LogRoundData {
   roundNumber: number;

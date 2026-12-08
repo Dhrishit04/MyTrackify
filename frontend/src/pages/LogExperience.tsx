@@ -29,6 +29,8 @@ export default function LogExperience() {
   const [applicationType, setApplicationType] = useState<'On-Campus' | 'Off-Campus'>('On-Campus');
   const [applicationDate, setApplicationDate] = useState('');
   const [finalOutcome, setFinalOutcome] = useState<string>('In Progress');
+  const [offerLpa, setOfferLpa] = useState('');
+  const [roleOffered, setRoleOffered] = useState('');
   const [rounds, setRounds] = useState<LogRoundData[]>([{ ...emptyRound }]);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -78,6 +80,10 @@ export default function LogExperience() {
     if (step === 1) {
       if (!companyId) newErrors.company = 'Please select a company';
       if (!applicationDate) newErrors.date = 'Please enter the application date';
+      const lpa = Number(offerLpa);
+      if (finalOutcome === 'Selected' && offerLpa && (!Number.isFinite(lpa) || lpa < 0.5 || lpa > 200)) {
+        newErrors.offer = 'Enter the offer in LPA, between 0.5 and 200';
+      }
     }
     if (step === 2) {
       rounds.forEach((round, i) => {
@@ -107,6 +113,8 @@ export default function LogExperience() {
         applicationType,
         applicationDate,
         finalOutcome: finalOutcome as 'Selected' | 'Rejected' | 'In Progress' | 'Withdrew',
+        ...(finalOutcome === 'Selected' && offerLpa ? { compensationOffered: Number(offerLpa) } : {}),
+        ...(finalOutcome === 'Selected' && roleOffered.trim() ? { roleOffered: roleOffered.trim() } : {}),
         rounds,
       });
       setSubmitted(true);
@@ -135,7 +143,7 @@ export default function LogExperience() {
           <MagneticButton onClick={() => navigate('/companies')} className="px-6 py-2.5 rounded-full border border-white/10 text-surface-200 hover:bg-white/[0.06] transition-colors text-sm font-medium">
             Browse Companies
           </MagneticButton>
-          <MagneticButton onClick={() => { setSubmitted(false); setStep(1); setCompanyId(null); setRounds([{ ...emptyRound }]); }} className="px-6 py-2.5 rounded-full bg-primary-600 text-white text-sm font-medium transition-all">
+          <MagneticButton onClick={() => { setSubmitted(false); setStep(1); setCompanyId(null); setOfferLpa(''); setRoleOffered(''); setRounds([{ ...emptyRound }]); }} className="px-6 py-2.5 rounded-full bg-primary-600 text-white text-sm font-medium transition-all">
             Log Another
           </MagneticButton>
         </div>
@@ -264,6 +272,27 @@ export default function LogExperience() {
                     className="w-full px-4 py-2.5 text-sm" options={toOptions(['Selected', 'Rejected', 'In Progress', 'Withdrew'])} />
                 </div>
               </Reveal>
+
+              {finalOutcome === 'Selected' && (
+                <div className="grid grid-cols-2 gap-4 animate-slide-up">
+                  <div>
+                    <label htmlFor="offer-lpa" className="block text-sm font-medium text-surface-200 mb-2">Offer (LPA, optional)</label>
+                    <input id="offer-lpa" type="number" inputMode="decimal" min={0.5} max={200} step={0.1} value={offerLpa}
+                      onChange={(e) => setOfferLpa(e.target.value)} placeholder="e.g. 18"
+                      className="input-dark w-full px-4 py-2.5 rounded-md text-sm" />
+                    {errors.offer && <p className="text-danger-400 text-xs mt-1 animate-shake">{errors.offer}</p>}
+                  </div>
+                  <div>
+                    <label htmlFor="role-offered" className="block text-sm font-medium text-surface-200 mb-2">Role (optional)</label>
+                    <input id="role-offered" type="text" maxLength={100} value={roleOffered}
+                      onChange={(e) => setRoleOffered(e.target.value)} placeholder="e.g. SDE"
+                      className="input-dark w-full px-4 py-2.5 rounded-md text-sm" />
+                  </div>
+                  <p className="col-span-2 -mt-2 text-xs text-surface-400">
+                    Others only ever see ranges, and only once 5+ students reported an offer here.
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
@@ -370,7 +399,9 @@ export default function LogExperience() {
                   <span className="font-semibold text-white">{companies.find(c => c.id === companyId)?.name || 'Unknown'}</span>
                   <span className="text-xs text-surface-400">{applicationType} · {applicationDate}</span>
                 </div>
-                <p className="text-sm text-surface-300">Outcome: <span className="font-medium text-surface-100">{finalOutcome}</span></p>
+                <p className="text-sm text-surface-300">Outcome: <span className="font-medium text-surface-100">{finalOutcome}</span>
+                  {finalOutcome === 'Selected' && offerLpa && <span className="text-surface-400"> · {offerLpa} LPA{roleOffered && `, ${roleOffered}`}</span>}
+                </p>
                 <p className="text-sm text-surface-300 mt-1">Rounds logged: <span className="font-medium text-surface-100">{rounds.length}</span></p>
               </Reveal>
 

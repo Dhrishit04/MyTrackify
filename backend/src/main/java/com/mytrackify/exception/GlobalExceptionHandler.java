@@ -72,6 +72,12 @@ public class GlobalExceptionHandler {
                         .build());
     }
 
+    /** A client closed a live stream mid-write; nothing to send back. */
+    @ExceptionHandler(org.springframework.web.context.request.async.AsyncRequestNotUsableException.class)
+    public void handleClientGone() {
+        // intentionally empty
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGeneral(Exception ex) {
         // Spring MVC exceptions (404 no handler, 405, missing param, ...) carry their own status.

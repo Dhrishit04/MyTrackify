@@ -11,6 +11,7 @@ import com.mytrackify.entity.Student;
 import com.mytrackify.exception.ResourceNotFoundException;
 import com.mytrackify.repository.ApplicationJourneyRepository;
 import com.mytrackify.repository.CompanyRepository;
+import com.mytrackify.repository.ExperienceVoteRepository;
 import com.mytrackify.repository.InterviewExperienceRepository;
 import com.mytrackify.repository.SavedCompanyRepository;
 import com.mytrackify.repository.StudentRepository;
@@ -35,6 +36,31 @@ public class InsightsService {
     static final List<String> SKILLS = List.of("DP", "Graphs", "Trees", "Arrays", "Strings");
     private static final int K_NEAREST = 10;
     private static final String SELECTED = "Selected";
+    private static final String PASSED = "Passed";
+    private static final String FAILED = "Failed";
+    static final List<String> APPLICATION_TYPES = List.of("On-Campus", "Off-Campus");
+    static final int MIN_REJECTIONS = 2;
+    /** k-anonymity: salary figures appear only once this many students reported one. */
+    static final int MIN_SAMPLE = 5;
+    /** Salary data is for contributors: students who logged at least this many applications. */
+    static final int MIN_CONTRIBUTIONS = 2;
+    private static final int BUCKET_LPA = 5;
+    private static final int MIN_BUCKET = 3;   // a histogram bar never describes fewer than 3 people
+    private static final double RANGE_STEP = 2; // quartiles are rounded outward to 2 LPA
+
+    private static final Map<String, String> TOPIC_ADVICE = Map.ofEntries(
+            Map.entry("Dynamic Programming", "Work through classic DP patterns (knapsack, LIS, interval, DP on trees)."),
+            Map.entry("Graphs", "Practise BFS/DFS, shortest paths, topological sort and union-find."),
+            Map.entry("Trees", "Drill traversals, LCA, BST operations and tree DP."),
+            Map.entry("Arrays", "Cover two pointers, sliding window, prefix sums and binary search."),
+            Map.entry("Strings", "Practise hashing, KMP/Z-function, tries and palindrome problems."),
+            Map.entry("System Design", "Practise designing a few classic systems end to end: storage, caching, scaling."),
+            Map.entry("OOP", "Revisit SOLID, inheritance vs composition, and design a few small class models."),
+            Map.entry("SQL", "Practise joins, GROUP BY with HAVING, window functions and subqueries."),
+            Map.entry("Databases", "Revise indexing, normalisation, transactions and isolation levels."),
+            Map.entry("Behavioral", "Prepare 5-6 STAR stories covering conflict, failure, leadership and impact."),
+            Map.entry("Aptitude", "Time yourself on quant and logical reasoning sets; speed is usually the gap."),
+            Map.entry("Machine Coding", "Build a few small apps in 90 minutes with clean, extensible code."));
 
     private static final Map<String, String> ADVICE = Map.of(
             "DP", "Work through classic DP patterns (knapsack, LIS, interval, DP on trees).",
@@ -48,17 +74,23 @@ public class InsightsService {
     private final CompanyRepository companyRepository;
     private final InterviewExperienceRepository experienceRepository;
     private final SavedCompanyRepository savedCompanyRepository;
+    private final ExperienceVoteRepository voteRepository;
+    private final StudentSimilarity similarity;
 
     public InsightsService(StudentRepository studentRepository,
                            ApplicationJourneyRepository journeyRepository,
                            CompanyRepository companyRepository,
                            InterviewExperienceRepository experienceRepository,
-                           SavedCompanyRepository savedCompanyRepository) {
+                           SavedCompanyRepository savedCompanyRepository,
+                           ExperienceVoteRepository voteRepository,
+                           StudentSimilarity similarity) {
         this.studentRepository = studentRepository;
         this.journeyRepository = journeyRepository;
         this.companyRepository = companyRepository;
         this.experienceRepository = experienceRepository;
         this.savedCompanyRepository = savedCompanyRepository;
+        this.voteRepository = voteRepository;
+        this.similarity = similarity;
     }
 
     // ── Saved companies ──
@@ -107,6 +139,7 @@ public class InsightsService {
         s.setContestRating(req.getContestRating());
         s.setSkillVector(req.getSkillVector().stream().map(String::valueOf).collect(Collectors.joining(",")));
         studentRepository.save(s);
+        similarity.store(s);
         return getProfile(studentId);
     }
 
@@ -117,8 +150,13 @@ public class InsightsService {
                 .map(InsightsService::toView).toList();
     }
 
-    public DashboardView getDashboard(Long studentId) {
-        List<ApplicationJourney> journeys = journeyRepository.findByStudentIdOrderByApplicationDateDesc(studentId);
+    /** @param type null for everything, or On-Campus / Off-Campus for that channel only */
+    public DashboardView getDashboard(Long studentId, String type) {
+        if (type != null && !APPLICATION_TYPES.contains(type)) {
+            throw new IllegalArgumentException("type must be one of " + APPLICATION_TYPES);
+        }
+        List<ApplicationJourney> journeys = journeyRepository.findByStudentIdOrderByApplicationDateDesc(studentId)
+                .stream().filter(j -> type == null || type.equals(typeOf(j))).toList();
         long offers = journeys.stream().filter(j -> SELECTED.equals(j.getFinalOutcome())).count();
         long companies = journeys.stream().map(InsightsService::company).filter(Objects::nonNull)
                 .map(Company::getId).distinct().count();
@@ -155,11 +193,19 @@ public class InsightsService {
 
     // ── Company insights ──
 
-    public List<ExperienceView> getCompanyExperiences(Long companyId) {
-        Company c = companyRepository.findById(companyId)
-                .orElseThrow(() -> new ResourceNotFoundException("Company not found with id: " + companyId));
-        return experienceRepository.findVisibleByCompanyId(companyId, PageRequest.of(0, 50)).stream()
-                .map(e -> toView(e, c.getName())).toList();
+    public List<ExperienceView> getCompanyExperiences(Long studentId, Long companyId) {
+        if (!companyRepository.existsById(companyId)) {
+            throw new ResourceNotFoundException("Company not found with id: " + companyId);
+        }
+        return toViews(studentId, experienceRepository.findVisibleByCompanyId(companyId, PageRequest.of(0, 50)));
+    }
+
+    /** Views in the given order, with the student's own votes marked. */
+    public List<ExperienceView> toViews(Long studentId, List<InterviewExperience> experiences) {
+        if (experiences.isEmpty()) return List.of();
+        Set<Long> voted = new HashSet<>(voteRepository.findVotedIds(studentId,
+                experiences.stream().map(InterviewExperience::getId).toList()));
+        return experiences.stream().map(e -> toView(e, voted.contains(e.getId()))).toList();
     }
 
     public List<RoundStatsView> getRoundStats(Long companyId) {
@@ -201,10 +247,10 @@ public class InsightsService {
         double overall = peers.isEmpty() && company.getAvgSuccessRate() != null
                 ? company.getAvgSuccessRate().doubleValue() : rate(peerOffers, peers.size());
 
-        double[] myFeatures = features(me);
-        List<ApplicationJourney> nearest = peers.stream()
-                .sorted(Comparator.comparingDouble((ApplicationJourney j) -> cosine(myFeatures, features(j.getStudent()))).reversed())
-                .limit(K_NEAREST).toList();
+        Map<Long, ApplicationJourney> peerByStudent = peers.stream()
+                .collect(Collectors.toMap(j -> j.getStudent().getId(), j -> j));
+        List<ApplicationJourney> nearest = similarity.nearest(me, peers.stream().map(ApplicationJourney::getStudent).toList(), K_NEAREST)
+                .stream().map(st -> peerByStudent.get(st.getId())).toList();
         long nearestOffers = nearest.stream().filter(j -> SELECTED.equals(j.getFinalOutcome())).count();
 
         List<double[]> selectedSkills = peers.stream().filter(j -> SELECTED.equals(j.getFinalOutcome()))
@@ -234,6 +280,149 @@ public class InsightsService {
                 overall, selectedSkills.size(), !mine.isEmpty(), strengths, gaps);
     }
 
+    // ── Rejection patterns (spec Feature 6) ──
+
+    /**
+     * Rounds where the student was rejected at least {@value #MIN_REJECTIONS} times, each compared with the
+     * whole campus at that round and with the students most like them, plus the topics their failures share.
+     */
+    public RejectionAnalysis getRejectionPatterns(Long studentId) {
+        Student me = student(studentId);
+        List<RoundAttempt> campus = journeyRepository.findAll().stream()
+                .flatMap(j -> j.getRoundAttempts().stream()).toList();
+        Map<Integer, List<RoundAttempt>> campusByRound = campus.stream()
+                .collect(Collectors.groupingBy(RoundAttempt::getRoundNumber));
+        List<RoundAttempt> mine = campus.stream()
+                .filter(a -> a.getJourney().getStudent().getId().equals(studentId)).toList();
+        Map<Integer, List<RoundAttempt>> myFailures = mine.stream().filter(a -> FAILED.equals(a.getOutcome()))
+                .collect(Collectors.groupingBy(RoundAttempt::getRoundNumber, TreeMap::new, Collectors.toList()));
+
+        List<RejectionPattern> patterns = new ArrayList<>();
+        myFailures.forEach((round, failed) -> {
+            if (failed.size() < MIN_REJECTIONS) return;
+            List<RoundAttempt> atRound = campusByRound.get(round);
+
+            // The cohort: the K students most like me who also reached this round
+            Map<Long, List<RoundAttempt>> othersByStudent = atRound.stream()
+                    .filter(a -> !a.getJourney().getStudent().getId().equals(studentId))
+                    .collect(Collectors.groupingBy(a -> a.getJourney().getStudent().getId()));
+            Map<Long, Student> others = new LinkedHashMap<>();
+            othersByStudent.values().forEach(as -> others.put(as.get(0).getJourney().getStudent().getId(),
+                    as.get(0).getJourney().getStudent()));
+            List<RoundAttempt> cohortAttempts = similarity.nearest(me, others.values(), K_NEAREST).stream()
+                    .flatMap(st -> othersByStudent.get(st.getId()).stream()).toList();
+
+            long topicTotal = failed.size();
+            List<TopicShare> topics = failed.stream().map(RoundAttempt::getExperience).filter(Objects::nonNull)
+                    .flatMap(e -> new LinkedHashSet<>(splitTopics(e.getTopics())).stream())
+                    .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()))
+                    .entrySet().stream()
+                    .sorted(Map.Entry.<String, Long>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
+                    .limit(3).map(e -> new TopicShare(e.getKey(), e.getValue(), rate(e.getValue(), topicTotal)))
+                    .toList();
+
+            double campusElimination = rate(count(atRound, FAILED), decided(atRound));
+            Double cohortPass = decided(cohortAttempts) == 0 ? null : rate(count(cohortAttempts, PASSED), decided(cohortAttempts));
+            List<RoundAttempt> myAtRound = mine.stream().filter(a -> a.getRoundNumber().equals(round)).toList();
+            double yourPass = rate(count(myAtRound, PASSED), decided(myAtRound));
+            long companies = failed.stream().map(a -> company(a.getJourney())).filter(Objects::nonNull)
+                    .map(Company::getId).distinct().count();
+
+            patterns.add(new RejectionPattern(round, mostCommon(failed), failed.size(), companies, campusElimination,
+                    cohortPass, (int) cohortAttempts.stream().map(a -> a.getJourney().getStudent().getId()).distinct().count(),
+                    yourPass, topics, recommend(round, failed.size(), topics, campusElimination, cohortPass, yourPass)));
+        });
+        patterns.sort(Comparator.comparingLong(RejectionPattern::rejections).reversed());
+        return new RejectionAnalysis(mine.stream().filter(a -> FAILED.equals(a.getOutcome())).count(),
+                MIN_REJECTIONS, patterns);
+    }
+
+    static String recommend(int round, long rejections, List<TopicShare> topics,
+                            double campusElimination, Double cohortPass, double yourPass) {
+        StringBuilder sb = new StringBuilder();
+        if (topics.isEmpty()) {
+            sb.append("Your Round ").append(round).append(" rejections don't share a topic. ")
+              .append("Check each company's most-asked topics for this round.");
+        } else {
+            TopicShare top = topics.get(0);
+            sb.append(top.topic()).append(" came up in ").append(top.count()).append(" of your ")
+              .append(rejections).append(" Round ").append(round).append(" rejections. ")
+              .append(TOPIC_ADVICE.getOrDefault(top.topic(), "Make it the first thing you revise."));
+        }
+        if (campusElimination >= 50) {
+            sb.append(" This round is hard for everyone: ").append(pct(campusElimination)).append(" of attempts end here.");
+        } else if (cohortPass != null && cohortPass > yourPass) {
+            sb.append(" Students with a profile like yours pass it ").append(pct(cohortPass))
+              .append(" of the time, so targeted practice should pay off.");
+        }
+        return sb.toString();
+    }
+
+    /** 100.0 → "100%", 66.7 → "66.7%". */
+    static String pct(double v) {
+        return (v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v)) + "%";
+    }
+
+    private static long count(List<RoundAttempt> attempts, String outcome) {
+        return attempts.stream().filter(a -> outcome.equals(a.getOutcome())).count();
+    }
+
+    private static long decided(List<RoundAttempt> attempts) {
+        return count(attempts, PASSED) + count(attempts, FAILED);
+    }
+
+    // ── Placement rates: campus-only vs honest (spec Week 7) ──
+
+    /** The student's batch: share placed through campus drives, and share placed through any channel. */
+    public PlacementView getPlacement(Long studentId) {
+        Integer batch = student(studentId).getGraduationYear();
+        long batchStudents = studentRepository.countByGraduationYear(batch);
+        List<ApplicationJourney> offers = journeyRepository.findByStudent_GraduationYear(batch).stream()
+                .filter(j -> SELECTED.equals(j.getFinalOutcome())).toList();
+        Set<Long> onCampus = offers.stream().filter(j -> "On-Campus".equals(typeOf(j)))
+                .map(j -> j.getStudent().getId()).collect(Collectors.toSet());
+        Set<Long> anyChannel = offers.stream().map(j -> j.getStudent().getId()).collect(Collectors.toSet());
+        return new PlacementView(batch, batchStudents, onCampus.size(), anyChannel.size() - (long) onCampus.size(),
+                rate(onCampus.size(), batchStudents), rate(anyChannel.size(), batchStudents));
+    }
+
+    // ── Compensation (spec Feature 5: k-anonymous, contributors only) ──
+
+    public CompensationView getCompensation(Long studentId, Long companyId) {
+        if (!companyRepository.existsById(companyId)) {
+            throw new ResourceNotFoundException("Company not found with id: " + companyId);
+        }
+        int contributions = journeyRepository.findByStudentIdOrderByApplicationDateDesc(studentId).size();
+        boolean unlocked = contributions >= MIN_CONTRIBUTIONS;
+
+        // One figure per student (their latest offer), so nobody is counted twice
+        Map<Long, Double> perStudent = new LinkedHashMap<>();
+        for (ApplicationJourney j : journeyRepository.findByProcess_Company_IdOrderByApplicationDateDesc(companyId)) {
+            if (SELECTED.equals(j.getFinalOutcome()) && j.getCompensationOffered() != null
+                    && j.getCompensationOffered().signum() > 0) {
+                perStudent.putIfAbsent(j.getStudent().getId(), j.getCompensationOffered().doubleValue());
+            }
+        }
+        int n = perStudent.size();
+        if (!unlocked || n < MIN_SAMPLE) {
+            return new CompensationView(unlocked, contributions, MIN_CONTRIBUTIONS, n, MIN_SAMPLE, null, null, null, List.of());
+        }
+        List<Double> sorted = perStudent.values().stream().sorted().toList();
+        double median = n % 2 == 1 ? sorted.get(n / 2) : (sorted.get(n / 2 - 1) + sorted.get(n / 2)) / 2;
+        Map<Integer, Long> buckets = sorted.stream().collect(Collectors.groupingBy(
+                v -> (int) (Math.floor(v / BUCKET_LPA) * BUCKET_LPA), TreeMap::new, Collectors.counting()));
+        List<ChartPoint> distribution = buckets.entrySet().stream()
+                .filter(e -> e.getValue() >= MIN_BUCKET)
+                .map(e -> new ChartPoint(e.getKey() + "-" + (e.getKey() + BUCKET_LPA) + " LPA", e.getValue())).toList();
+        // No raw extremes (min/max is one person's offer): show the middle 50%, rounded outward.
+        // ponytail: still open to differencing as single reports arrive; add noise or scheduled snapshots if that matters
+        double p25 = sorted.get((int) Math.ceil(0.25 * n) - 1);
+        double p75 = sorted.get((int) Math.ceil(0.75 * n) - 1);
+        return new CompensationView(true, contributions, MIN_CONTRIBUTIONS, n, MIN_SAMPLE,
+                (double) Math.round(median),
+                Math.floor(p25 / RANGE_STEP) * RANGE_STEP, Math.ceil(p75 / RANGE_STEP) * RANGE_STEP, distribution);
+    }
+
     // ── helpers ──
 
     private Student student(Long id) {
@@ -256,12 +445,17 @@ public class InsightsService {
                 j.getCompensationOffered(), j.getRoleOffered(), j.getCreatedAt());
     }
 
-    static ExperienceView toView(InterviewExperience e, String companyName) {
+    static ExperienceView toView(InterviewExperience e, boolean votedByMe) {
         RoundAttempt a = e.getAttempt();
+        Company c = company(a.getJourney());
         return new ExperienceView(e.getId(), e.getQuestionsAsked(), splitTopics(e.getTopics()), e.getPreparationTips(),
                 e.getDifficultyRating(), e.getHelpfulCount(), e.getVerified(), e.getCreatedAt(),
                 a.getJourney().getStudent().getAnonymizedId(), a.getRoundNumber(), a.getRoundType(), a.getOutcome(),
-                companyName);
+                c == null ? null : c.getId(), companyName(a.getJourney()), votedByMe);
+    }
+
+    static String typeOf(ApplicationJourney j) {
+        return "Off-Campus".equals(j.getApplicationType()) ? "Off-Campus" : "On-Campus";
     }
 
     private static String mostCommon(List<RoundAttempt> attempts) {

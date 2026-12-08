@@ -24,7 +24,8 @@ class NotificationServiceTest {
     private final NotificationRepository notifications = mock(NotificationRepository.class);
     private final SavedCompanyRepository saved = mock(SavedCompanyRepository.class);
     private final StudentRepository students = mock(StudentRepository.class);
-    private final NotificationService service = new NotificationService(notifications, saved, students);
+    private final NotificationService service = new NotificationService(notifications, saved, students,
+            mock(org.springframework.context.ApplicationEventPublisher.class));
 
     @Test
     void broadcastAcceptsOnlyKnownGroups() {
@@ -55,7 +56,7 @@ class NotificationServiceTest {
         LocalDateTime seen = LocalDateTime.now().minusHours(1);
         when(students.findById(1L)).thenReturn(Optional.of(
                 Student.builder().id(1L).graduationYear(2026).notificationsSeenAt(seen).build()));
-        when(notifications.findForStudent(eq(List.of("ALL", "BATCH_2026")), eq(1L), any())).thenReturn(List.of(
+        when(notifications.findForStudent(eq(java.util.Set.of("ALL", "BATCH_2026")), eq(1L), any())).thenReturn(List.of(
                 Notification.builder().id(2L).message("new").createdAt(seen.plusMinutes(5)).build(),
                 Notification.builder().id(1L).message("old").createdAt(seen.minusMinutes(5)).build()));
 

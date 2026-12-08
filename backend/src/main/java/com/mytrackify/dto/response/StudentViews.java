@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 /** Read models for the student-facing app. Field names match frontend/src/types. */
 public final class StudentViews {
@@ -20,7 +21,7 @@ public final class StudentViews {
             Long id, String questionsAsked, List<String> topics, String preparationTips,
             Integer difficultyRating, Integer helpfulCount, Boolean verified, LocalDateTime createdAt,
             String studentAnonymizedId, Integer roundNumber, String roundType, String outcome,
-            String companyName) {}
+            Long companyId, String companyName, boolean votedByMe) {}
 
     public record RoundStatsView(
             int roundNumber, String roundType, long totalAttempts, long passedCount, long failedCount,
@@ -57,4 +58,43 @@ public final class StudentViews {
     public record NotificationView(Long id, String message, String link, LocalDateTime createdAt, boolean unread) {}
 
     public record NotificationFeed(List<NotificationView> items, long unreadCount) {}
+
+    // ── Search ──
+
+    public record SearchQuery(String q, List<String> topics, String roundType, Long companyId, String outcome,
+                              Integer difficulty, int page, int size) {}
+
+    public record FacetValue(String value, String label, long count) {}
+
+    /** engine is "elasticsearch" or "database", so the UI can say which one answered. */
+    public record SearchResult(List<ExperienceView> items, long total, int page, int pageSize,
+                               Map<String, List<FacetValue>> facets, String engine) {}
+
+    // ── Rejection patterns (spec Feature 6) ──
+
+    public record TopicShare(String topic, long count, double share) {}
+
+    public record RejectionPattern(
+            int roundNumber, String roundType, long rejections, long companies,
+            double campusEliminationRate, Double cohortPassRate, int cohortSize, double yourPassRate,
+            List<TopicShare> commonTopics, String recommendation) {}
+
+    public record RejectionAnalysis(long totalRejections, int minRejections, List<RejectionPattern> patterns) {}
+
+    // ── Placement rates (on-campus vs honest) ──
+
+    public record PlacementView(
+            Integer batch, long batchStudents, long placedOnCampus, long placedOffCampusOnly,
+            double onCampusRate, double honestRate) {}
+
+    // ── Compensation (spec Feature 5) ──
+
+    public record CompensationView(
+            boolean unlocked, int yourContributions, int contributionsRequired,
+            int sampleSize, int minSampleSize, Double median, Double low, Double high,
+            List<ChartPoint> distribution) {}
+
+    // ── Settings ──
+
+    public record SettingsView(boolean emailInstant, boolean emailDigest, boolean emailAvailable) {}
 }

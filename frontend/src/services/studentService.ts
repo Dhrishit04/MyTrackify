@@ -1,5 +1,5 @@
 import api from './api';
-import type { NotificationFeed, StudentProfile, UpdateProfileRequest } from '../types';
+import type { NotificationFeed, StudentProfile, StudentSettings, UpdateProfileRequest } from '../types';
 
 export const studentService = {
   async getMe(): Promise<StudentProfile> {
@@ -29,5 +29,25 @@ export const studentService = {
 
   async markNotificationsRead(): Promise<void> {
     await api.post('/students/me/notifications/read');
+  },
+
+  async getSettings(): Promise<StudentSettings> {
+    const res = await api.get('/students/me/settings');
+    return res.data.data;
+  },
+
+  async updateSettings(data: Pick<StudentSettings, 'emailInstant' | 'emailDigest'>): Promise<StudentSettings> {
+    const res = await api.put('/students/me/settings', data);
+    return res.data.data;
+  },
+
+  /** Everything stored about me, as a JSON Blob ready to download. */
+  async exportData(): Promise<Blob> {
+    const res = await api.get('/students/me/export', { responseType: 'blob' });
+    return res.data;
+  },
+
+  async deleteAccount(password: string): Promise<void> {
+    await api.delete('/students/me', { data: { password } });
   },
 };

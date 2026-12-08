@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Building2, PenSquare, UserCircle, BarChart3 } from 'lucide-react';
+import { LayoutDashboard, Building2, PenSquare, UserCircle, BarChart3, MessagesSquare } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import TrackMark from '../brand/TrackMark';
 import { visibleAdminTabs } from '../admin/adminTabs';
@@ -7,6 +7,7 @@ import { visibleAdminTabs } from '../admin/adminTabs';
 const studentItems = [
   { to: '/dashboard', icon: LayoutDashboard, label: 'Overview' },
   { to: '/companies', icon: Building2, label: 'Companies' },
+  { to: '/experiences', icon: MessagesSquare, label: 'Search experiences' },
   { to: '/analytics', icon: BarChart3, label: 'Analytics' },
   { to: '/log-experience', icon: PenSquare, label: 'Log experience' },
   { to: '/profile', icon: UserCircle, label: 'Profile' },

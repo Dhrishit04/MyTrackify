@@ -16,7 +16,13 @@ FROM eclipse-temurin:25-jre
 WORKDIR /app
 
 # wget for the healthcheck; non-root user
-RUN apt-get update && apt-get install -y --no-install-recommends wget && rm -rf /var/lib/apt/lists/* \
+RUN for attempt in 1 2 3; do \
+      apt-get update && break; \
+      if [ "$attempt" -eq 3 ]; then exit 1; fi; \
+      echo "apt-get update failed (attempt $attempt/3); retrying..." >&2; \
+      sleep 2; \
+    done \
+ && apt-get install -y --no-install-recommends wget && rm -rf /var/lib/apt/lists/* \
  && groupadd --system appgroup && useradd --system --gid appgroup appuser
 
 COPY --from=builder /app/target/*.jar app.jar

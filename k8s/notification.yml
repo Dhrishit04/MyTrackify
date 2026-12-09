@@ -1,0 +1,94 @@
+# ============================================
+# Notification service — delivers the emails the backend queues on RabbitMQ
+# ============================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mytrackify-notification
+  namespace: mytrackify
+  labels:
+    app: mytrackify
+    component: notification
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: mytrackify
+      component: notification
+  template:
+    metadata:
+      labels:
+        app: mytrackify
+        component: notification
+    spec:
+      imagePullSecrets:
+        - name: gitlab-registry
+      containers:
+        - name: notification
+          image: ${CI_REGISTRY_IMAGE}/notification:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8081
+          env:
+            - name: SPRING_RABBITMQ_HOST
+              value: mytrackify-rabbitmq
+            - name: SPRING_RABBITMQ_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: mytrackify-secrets
+                  key: RABBITMQ_USER
+            - name: SPRING_RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mytrackify-secrets
+                  key: RABBITMQ_PASSWORD
+            - name: SPRING_MAIL_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: mytrackify-config
+                  key: SMTP_HOST
+            - name: SPRING_MAIL_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: mytrackify-config
+                  key: SMTP_PORT
+            - name: SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH
+              value: "true"
+            - name: SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE
+              value: "true"
+            - name: SPRING_MAIL_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: mytrackify-secrets
+                  key: SMTP_USERNAME
+            - name: SPRING_MAIL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mytrackify-secrets
+                  key: SMTP_PASSWORD
+            - name: APP_MAIL_FROM
+              valueFrom:
+                configMapKeyRef:
+                  name: mytrackify-config
+                  key: MAIL_FROM
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8081
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8081
+            initialDelaySeconds: 60
+            periodSeconds: 15
+            failureThreshold: 5

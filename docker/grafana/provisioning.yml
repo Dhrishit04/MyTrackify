@@ -1,0 +1,15 @@
+# Mounted as both a datasource and a dashboard provisioning file; Grafana reads the keys it knows.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    url: http://prometheus:9090
+    isDefault: true
+
+providers:
+  - name: MyTrackify
+    folder: MyTrackify
+    options:
+      path: /var/lib/grafana/dashboards

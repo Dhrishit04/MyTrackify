@@ -15,6 +15,18 @@ data:
   # PostgreSQL host will be the service name in the cluster
   SPRING_DATASOURCE_URL: "jdbc:postgresql://mytrackify-db:5432/mytrackify"
   APP_JWT_EXPIRATION_MS: "86400000"
+  # Links in emails point here
+  APP_BASE_URL: "https://mytrackify.com"
+  # Search: Elasticsearch, falling back to Postgres if it's down
+  APP_SEARCH_ENGINE: "elasticsearch"
+  SPRING_ELASTICSEARCH_URIS: "http://mytrackify-search:9200"
+  # Emails go into the outbox, then RabbitMQ; the notification service delivers them
+  APP_NOTIFICATIONS_ENABLED: "true"
+  SPRING_RABBITMQ_HOST: "mytrackify-rabbitmq"
+  # Notification service SMTP (credentials live in the secret)
+  SMTP_HOST: "smtp.example.com"   # ← your SMTP provider
+  SMTP_PORT: "587"
+  MAIL_FROM: "MyTrackify <no-reply@mytrackify.com>"
   # Actuator
   MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: "health,info,metrics"
   MANAGEMENT_ENDPOINT_HEALTH_SHOW_DETAILS: "always"

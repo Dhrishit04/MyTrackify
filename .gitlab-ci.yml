@@ -21,6 +21,7 @@ variables:
   # Registry images
   BACKEND_IMAGE: "${CI_REGISTRY_IMAGE}/backend"
   FRONTEND_IMAGE: "${CI_REGISTRY_IMAGE}/frontend"
+  NOTIFICATION_IMAGE: "${CI_REGISTRY_IMAGE}/notification"
   # Kubernetes
   KUBE_NAMESPACE: "mytrackify"
   # Docker-in-Docker
@@ -135,6 +136,26 @@ test-notification:
         - notification-service/target/surefire-reports/TEST-*.xml
     expire_in: 7 days
 
+test-alerts:
+  stage: test
+  image:
+    name: prom/prometheus:v3.5.0
+    entrypoint: [""]
+  needs: []
+  script:
+    - promtool check rules docker/prometheus-alerts.yml
+    - promtool test rules docker/prometheus-alerts.test.yml
+
+# amtool ships in the Alertmanager image, not the Prometheus one
+test-alertmanager:
+  stage: test
+  image:
+    name: prom/alertmanager:v0.28.1
+    entrypoint: [""]
+  needs: []
+  script:
+    - amtool check-config docker/alertmanager.yml
+
 test-frontend:
   stage: test
   image: node:22-alpine
@@ -182,6 +203,27 @@ docker-build-backend:
     - if: '$CI_COMMIT_BRANCH == "main"'
     - if: '$CI_COMMIT_BRANCH == "develop"'
 
+docker-build-notification:
+  stage: docker
+  image: docker:24.0.5
+  services:
+    - docker:24.0.5-dind
+  needs:
+    - build-notification
+    - test-notification
+  <<: *docker-login
+  script:
+    - |
+      docker build \
+        -t ${NOTIFICATION_IMAGE}:${CI_COMMIT_SHORT_SHA} \
+        -t ${NOTIFICATION_IMAGE}:latest \
+        -f docker/notification.Dockerfile ./notification-service
+    - docker push ${NOTIFICATION_IMAGE}:${CI_COMMIT_SHORT_SHA}
+    - docker push ${NOTIFICATION_IMAGE}:latest
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "develop"'
+
 docker-build-frontend:
   stage: docker
   image: docker:24.0.5
@@ -217,6 +259,7 @@ deploy-staging:
   needs:
     - docker-build-backend
     - docker-build-frontend
+    - docker-build-notification
   environment:
     name: staging
     url: https://staging.mytrackify.com
@@ -245,6 +288,16 @@ deploy-staging:
     # Wait for DB to be ready
     - kubectl rollout status statefulset/mytrackify-db -n ${KUBE_NAMESPACE} --timeout=120s || true
 
+    # Search and the message broker (StatefulSets, safe to re-apply)
+    - kubectl apply -f k8s/elasticsearch.yml -f k8s/rabbitmq.yml
+    - kubectl rollout status statefulset/mytrackify-rabbitmq -n ${KUBE_NAMESPACE} --timeout=180s
+
+    # Apply notification service with new image
+    - |
+      cat k8s/notification.yml | \
+        sed "s|image:.*notification.*|image: ${NOTIFICATION_IMAGE}:${CI_COMMIT_SHORT_SHA}|" | \
+        kubectl apply -f -
+
     # Apply backend with new image (substitute both tag and full image path)
     - |
       cat k8s/backend.yml | \
@@ -263,6 +316,7 @@ deploy-staging:
     # Wait for rollouts
     - kubectl rollout status deployment/mytrackify-backend -n ${KUBE_NAMESPACE} --timeout=300s
     - kubectl rollout status deployment/mytrackify-frontend -n ${KUBE_NAMESPACE} --timeout=120s
+    - kubectl rollout status deployment/mytrackify-notification -n ${KUBE_NAMESPACE} --timeout=180s
 
     # Verify
     - kubectl get pods -n ${KUBE_NAMESPACE}
@@ -281,6 +335,7 @@ deploy-production:
   needs:
     - docker-build-backend
     - docker-build-frontend
+    - docker-build-notification
   environment:
     name: production
     url: https://mytrackify.com
@@ -307,6 +362,16 @@ deploy-production:
     - kubectl apply -f k8s/postgres.yml
     - kubectl rollout status statefulset/mytrackify-db -n ${KUBE_NAMESPACE} --timeout=120s || true
 
+    # Search and the message broker (StatefulSets, safe to re-apply)
+    - kubectl apply -f k8s/elasticsearch.yml -f k8s/rabbitmq.yml
+    - kubectl rollout status statefulset/mytrackify-rabbitmq -n ${KUBE_NAMESPACE} --timeout=180s
+
+    # Apply notification service with new image
+    - |
+      cat k8s/notification.yml | \
+        sed "s|image:.*notification.*|image: ${NOTIFICATION_IMAGE}:${CI_COMMIT_SHORT_SHA}|" | \
+        kubectl apply -f -
+
     # Apply backend with new image (substitute both tag and full image path)
     - |
       cat k8s/backend.yml | \
@@ -325,6 +390,7 @@ deploy-production:
     # Wait for rollouts
     - kubectl rollout status deployment/mytrackify-backend -n ${KUBE_NAMESPACE} --timeout=300s
     - kubectl rollout status deployment/mytrackify-frontend -n ${KUBE_NAMESPACE} --timeout=120s
+    - kubectl rollout status deployment/mytrackify-notification -n ${KUBE_NAMESPACE} --timeout=180s
 
     # Verify
     - kubectl get pods -n ${KUBE_NAMESPACE}

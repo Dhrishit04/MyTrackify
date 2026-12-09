@@ -1,0 +1,83 @@
+# ============================================
+# Elasticsearch — experience search (the backend falls back to Postgres if it's down)
+# ============================================
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mytrackify-search
+  namespace: mytrackify
+  labels:
+    app: mytrackify
+    component: search
+spec:
+  serviceName: mytrackify-search
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mytrackify
+      component: search
+  template:
+    metadata:
+      labels:
+        app: mytrackify
+        component: search
+    spec:
+      securityContext:
+        fsGroup: 1000   # the image runs as uid 1000; lets it write to the volume
+      containers:
+        - name: elasticsearch
+          image: docker.elastic.co/elasticsearch/elasticsearch:8.18.8
+          ports:
+            - containerPort: 9200
+              name: http
+          env:
+            - name: discovery.type
+              value: single-node
+            - name: xpack.security.enabled
+              value: "false"   # ClusterIP only; never expose through the ingress
+            - name: ES_JAVA_OPTS
+              value: -Xms512m -Xmx512m
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+            limits:
+              cpu: "1"
+              memory: 1536Mi
+          readinessProbe:
+            httpGet:
+              path: /_cluster/health?wait_for_status=yellow&timeout=5s
+              port: 9200
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 10
+          volumeMounts:
+            - name: esdata
+              mountPath: /usr/share/elasticsearch/data
+  volumeClaimTemplates:
+    - metadata:
+        name: esdata
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mytrackify-search
+  namespace: mytrackify
+  labels:
+    app: mytrackify
+    component: search
+spec:
+  type: ClusterIP
+  ports:
+    - port: 9200
+      targetPort: 9200
+      name: http
+  selector:
+    app: mytrackify
+    component: search

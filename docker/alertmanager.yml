@@ -1,0 +1,21 @@
+# Routes firing Prometheus alerts to email. Locally that's Mailpit (http://localhost:8025), so alerts
+# land next to the app's own emails. For a real inbox, point smtp_smarthost at your SMTP server
+# (e.g. smtp.example.com:587), set smtp_auth_username/smtp_auth_password, set smtp_require_tls: true,
+# and change `to` below. Alertmanager doesn't expand env vars, so edit the values here.
+global:
+  smtp_smarthost: mail:1025
+  smtp_from: MyTrackify Alerts <alerts@mytrackify.local>
+  smtp_require_tls: false
+
+route:
+  receiver: ops-email
+  group_by: [alertname]
+  group_wait: 30s       # batch alerts that fire together into one email
+  group_interval: 5m
+  repeat_interval: 4h   # remind while it's still firing
+
+receivers:
+  - name: ops-email
+    email_configs:
+      - to: ops@mytrackify.local
+        send_resolved: true   # also email when it clears

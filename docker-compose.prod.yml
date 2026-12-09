@@ -4,14 +4,13 @@
 # Usage: docker compose -f docker-compose.prod.yml up -d
 # ============================================
 
-version: "3.9"
-
 services:
   # ------------------------------------------
   # PostgreSQL Database
   # ------------------------------------------
   db:
-    image: postgres:16-alpine
+    # pgvector build of Postgres 16 (the V3 migration needs the extension)
+    image: pgvector/pgvector:pg16
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-mytrackify}
@@ -28,6 +27,72 @@ services:
       - mytrackify-net
 
   # ------------------------------------------
+  # Elasticsearch (experience search; the backend falls back to Postgres if it's down)
+  # ------------------------------------------
+  search:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.18.8
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"   # internal network only; never publish this port
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 18
+    networks:
+      - mytrackify-net
+
+  # ------------------------------------------
+  # RabbitMQ (email queue, retry queue, DLQ)
+  # ------------------------------------------
+  rabbitmq:
+    image: rabbitmq:4-management
+    restart: unless-stopped
+    # Shovel plugins add "Move messages" to the UI, which is how a DLQ message is replayed
+    command: sh -c "rabbitmq-plugins enable --offline rabbitmq_shovel rabbitmq_shovel_management && exec docker-entrypoint.sh rabbitmq-server"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-mytrackify}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}
+    volumes:
+      - rabbitdata:/var/lib/rabbitmq
+    ports:
+      - "127.0.0.1:15672:15672"   # admin UI can read email bodies: reach it over an SSH tunnel
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+    networks:
+      - mytrackify-net
+
+  # ------------------------------------------
+  # Notification service (sends the emails the backend queues)
+  # ------------------------------------------
+  notification:
+    image: ${CI_REGISTRY_IMAGE}/notification:latest
+    restart: unless-stopped
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-mytrackify}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}
+      SPRING_MAIL_HOST: ${SMTP_HOST:?SMTP_HOST must be set}
+      SPRING_MAIL_PORT: ${SMTP_PORT:-587}
+      SPRING_MAIL_USERNAME: ${SMTP_USERNAME:-}
+      SPRING_MAIL_PASSWORD: ${SMTP_PASSWORD:-}
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: ${SMTP_AUTH:-true}
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: ${SMTP_STARTTLS:-true}
+      APP_MAIL_FROM: ${MAIL_FROM:?MAIL_FROM must be set, e.g. MyTrackify <no-reply@yourdomain.com>}
+    networks:
+      - mytrackify-net
+
+  # ------------------------------------------
   # Spring Boot Backend
   # ------------------------------------------
   backend:
@@ -36,6 +101,10 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      search:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-mytrackify}
@@ -43,8 +112,17 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
       APP_JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       APP_JWT_EXPIRATION_MS: 86400000
+      APP_SEARCH_ENGINE: elasticsearch
+      SPRING_ELASTICSEARCH_URIS: http://search:9200
+      # Emails go into the outbox, then RabbitMQ; the notification service delivers them
+      APP_NOTIFICATIONS_ENABLED: "true"
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-mytrackify}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD must be set}
+      APP_BASE_URL: ${APP_BASE_URL:?APP_BASE_URL must be set, e.g. https://mytrackify.com}
     ports:
-      - "8080:8080"
+      # The frontend proxies /api; keep the backend itself (and /actuator/prometheus) off the internet
+      - "127.0.0.1:8080:8080"
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/actuator/health"]
       interval: 30s
@@ -85,6 +163,10 @@ services:
 
 volumes:
   pgdata:
+    driver: local
+  esdata:
+    driver: local
+  rabbitdata:
     driver: local
 
 networks:

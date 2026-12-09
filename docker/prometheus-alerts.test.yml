@@ -1,0 +1,30 @@
+# Unit tests for prometheus-alerts.yml. Run: promtool test rules docker/prometheus-alerts.test.yml (CI job: test-alerts)
+rule_files: [prometheus-alerts.yml]   # relative to this file
+evaluation_interval: 15s
+tests:
+  - interval: 15s
+    input_series:
+      - series: 'rabbitmq_detailed_queue_messages{queue="notifications.email.dlq"}'
+        values: '0 0 2x10'
+      - series: 'rabbitmq_detailed_queue_messages{queue="notifications.email"}'
+        values: '5x12'
+      - series: 'mytrackify_outbox_pending'
+        values: '3x30 0x10'          # 3 waiting for 7.5 min, then drained
+    alert_rule_test:
+      - {eval_time: 30s, alertname: EmailsInDeadLetterQueue, exp_alerts: []}   # just appeared: pending, not firing
+      - eval_time: 2m
+        alertname: EmailsInDeadLetterQueue
+        exp_alerts:
+          - exp_labels: {severity: warning, queue: notifications.email.dlq}
+            exp_annotations:
+              summary: "2 email(s) parked in the DLQ"
+              description: "These emails failed every retry (or couldn't be parsed) and won't be sent on their own. Fix the cause (usually SMTP), then replay them: RabbitMQ UI → notifications.email.dlq → Move messages → notifications.email."
+      - {eval_time: 4m, alertname: EmailOutboxNotDraining, exp_alerts: []}     # a short backlog is normal
+      - eval_time: 6m
+        alertname: EmailOutboxNotDraining
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "3 email(s) stuck in the outbox for 5+ minutes"
+              description: "The relay normally empties email_outbox within seconds. A backlog this old means the backend can't publish to RabbitMQ (broker down, or no queue bound yet). See last_error on the rows."
+      - {eval_time: 9m, alertname: EmailOutboxNotDraining, exp_alerts: []}     # resolves once drained

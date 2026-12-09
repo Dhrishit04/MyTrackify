@@ -2,6 +2,8 @@ package com.mytrackify.notify;
 
 import com.mytrackify.entity.EmailOutbox;
 import com.mytrackify.repository.EmailOutboxRepository;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.AmqpException;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -22,9 +24,13 @@ public class OutboxRelay {
     private final EmailOutboxRepository outbox;
     private final EmailPublisher publisher;
 
-    public OutboxRelay(EmailOutboxRepository outbox, EmailPublisher publisher) {
+    public OutboxRelay(EmailOutboxRepository outbox, EmailPublisher publisher, MeterRegistry meters) {
         this.outbox = outbox;
         this.publisher = publisher;
+        // A steadily growing value means emails aren't reaching RabbitMQ
+        Gauge.builder("mytrackify.outbox.pending", outbox, EmailOutboxRepository::count)
+                .description("Emails written to the outbox but not yet confirmed by RabbitMQ")
+                .register(meters);
     }
 
     @Scheduled(fixedDelayString = "${app.notifications.relay-interval:PT2S}")

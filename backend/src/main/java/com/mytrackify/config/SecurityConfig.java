@@ -53,6 +53,8 @@ public class SecurityConfig {
                     "/h2-console/**", // only registered in the dev profile
                     "/actuator/health/**",
                     "/actuator/info",
+                    // Scraped by Prometheus; nginx/ingress only route /api, so it isn't reachable from outside
+                    "/actuator/prometheus",
                     "/error"
                 ).permitAll()
                 .requestMatchers("/actuator/**").hasAuthority("ROLE_SYSTEM_ADMIN")

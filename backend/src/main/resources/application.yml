@@ -87,10 +87,15 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       show-details: when-authorized
+  metrics:
+    distribution:
+      # Histogram buckets so Grafana can show API latency percentiles
+      percentiles-histogram:
+        http.server.requests: true
   # Search and the message broker are optional; their outage mustn't mark the API unhealthy.
   health:
     elasticsearch:

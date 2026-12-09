@@ -2,6 +2,7 @@ package com.mytrackify.notify;
 
 import com.mytrackify.entity.EmailOutbox;
 import com.mytrackify.repository.EmailOutboxRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.amqp.AmqpConnectException;
@@ -17,7 +18,15 @@ class OutboxRelayTest {
 
     private final EmailOutboxRepository outbox = mock(EmailOutboxRepository.class);
     private final EmailPublisher publisher = mock(EmailPublisher.class);
-    private final OutboxRelay relay = new OutboxRelay(outbox, publisher);
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+    private final OutboxRelay relay = new OutboxRelay(outbox, publisher, meters);
+
+    @Test
+    void reportsHowManyEmailsAreWaitingInTheOutbox() {
+        when(outbox.count()).thenReturn(7L);
+
+        assertEquals(7.0, meters.get("mytrackify.outbox.pending").gauge().value());
+    }
 
     @Test
     void publishesPendingInOrderThenDeletesThem() {

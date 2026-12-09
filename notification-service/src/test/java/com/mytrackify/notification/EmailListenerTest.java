@@ -1,6 +1,7 @@
 package com.mytrackify.notification;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.Message;
@@ -23,7 +24,26 @@ class EmailListenerTest {
 
     private final JavaMailSender mail = mock(JavaMailSender.class);
     private final RabbitTemplate rabbit = mock(RabbitTemplate.class);
-    private final EmailListener listener = new EmailListener(mail, rabbit, new ObjectMapper(), "from@x", 3);
+    private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+    private final EmailListener listener = new EmailListener(mail, rabbit, new ObjectMapper(), meters, "from@x", 3);
+
+    private double count(String outcome) {
+        var c = meters.find("mytrackify.emails").tag("outcome", outcome).counter();
+        return c == null ? 0 : c.count();
+    }
+
+    @Test
+    void countsEachOutcome() {
+        listener.onMessage(message(JSON, null));
+        doThrow(new MailSendException("smtp down")).when(mail).send(any(SimpleMailMessage.class));
+        assertThrows(AmqpRejectAndDontRequeueException.class, () -> listener.onMessage(message(JSON, 0L)));
+        listener.onMessage(message(JSON, 3L));
+        listener.onMessage(message("not json", null));
+
+        assertEquals(1, count("sent"));
+        assertEquals(1, count("retried"));
+        assertEquals(2, count("parked"));
+    }
 
     private static final String JSON = "{\"to\":\"a@x\",\"subject\":\"Hi\",\"body\":\"Hello\"}";
 

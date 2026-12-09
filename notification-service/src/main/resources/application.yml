@@ -35,7 +35,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
   # SMTP being down is exactly what the retry queue handles; it shouldn't mark the service unhealthy.
   health:
     mail:

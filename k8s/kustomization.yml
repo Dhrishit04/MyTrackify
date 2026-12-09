@@ -13,6 +13,9 @@ resources:
   - secrets.yml
   - configmap.yml
   - postgres.yml
+  - elasticsearch.yml
+  - rabbitmq.yml
+  - notification.yml
   - backend.yml
   - frontend.yml
   - ingress.yml

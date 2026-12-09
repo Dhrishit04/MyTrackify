@@ -18,6 +18,9 @@ docker compose up --build
 | API             | http://localhost:8080    |
 | Mailpit (email) | http://localhost:8025    |
 | RabbitMQ UI     | http://localhost:15672 (`mytrackify` / `mytrackify_local`) |
+| Grafana         | http://localhost:3001 (MyTrackify dashboard; log in as `admin` / `mytrackify_local` to edit) |
+| Prometheus      | http://localhost:9090    |
+| Alertmanager    | http://localhost:9093    |
 
 The stack is Postgres (with pgvector), Elasticsearch, RabbitMQ, Mailpit, the Spring Boot API, the notification service and nginx serving the SPA.
 Mailpit catches every email the app sends, so nothing leaves your machine.
@@ -81,6 +84,7 @@ CI (`.gitlab-ci.yml`) runs the same commands, then builds and pushes the images.
 | Backend  | Spring Boot 3.5, Java 25, Spring Data JPA, Spring Security (JWT) |
 | Database | PostgreSQL 16 + pgvector; schema owned by Flyway (`backend/src/main/resources/db/migration`). H2 for the dev profile and tests |
 | Search   | Elasticsearch 8 (`APP_SEARCH_ENGINE=elasticsearch`); falls back to a database search if it's missing or down |
+| Monitoring | Prometheus scrapes the backend and notification service (`/actuator/prometheus`) and RabbitMQ's per-queue metrics; Grafana ships a provisioned dashboard (local compose only) |
 | Messaging | RabbitMQ 4. The backend queues emails; `notification-service` (Spring Boot, Spring AMQP) delivers them over SMTP (`SPRING_MAIL_HOST`) |
 
 - **Migrations**: databases created before Flyway was adopted are baselined at V1 automatically. On Postgres, Hibernate only validates the schema.
@@ -111,6 +115,12 @@ backend ──email.send──▶ mytrackify.notifications (topic) ──email.#
 1. Turn on instant emails for one student and save a company. As a second student, log an experience there. The email appears in Mailpit.
 2. Run `docker compose stop mail` and log another experience. In the RabbitMQ UI the message moves between `notifications.email` and `notifications.email.retry` three times, 10 s apart, then lands in `notifications.email.dlq`.
 3. Run `docker compose start mail`. Open `notifications.email.dlq` → *Move messages* to `notifications.email`. The email is delivered.
+
+The Grafana dashboard shows the same story as graphs: emails waiting in the outbox, the depth of each queue (including the DLQ), and emails per minute by outcome (`sent`, `retried`, `parked`), next to API traffic, latency percentiles and JVM heap.
+
+Two Prometheus alerts ([docker/prometheus-alerts.yml](docker/prometheus-alerts.yml)) cover the failure modes: `EmailsInDeadLetterQueue` (anything in the DLQ for 1 minute) and `EmailOutboxNotDraining` (outbox non-empty for 5 minutes, i.e. the backend can't reach RabbitMQ). Alertmanager emails them (and again when they clear) to `ops@mytrackify.local`, which lands in Mailpit locally; to use a real inbox, set the SMTP server and recipient in [docker/alertmanager.yml](docker/alertmanager.yml).
+
+**Deploying.** `docker-compose.prod.yml` and `k8s/` run the full stack, including Elasticsearch, RabbitMQ and the notification service. Set the SMTP details: in compose, `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM`, plus `RABBITMQ_PASSWORD` and `APP_BASE_URL`; in Kubernetes, `SMTP_*`/`MAIL_FROM` in `configmap.yml` and the credentials in `secrets.yml`. STARTTLS and SMTP auth are on by default.
 
 Full product spec: [CAMPUS_PLACEMENT_INTELLIGENCE_PLATFORM.md](CAMPUS_PLACEMENT_INTELLIGENCE_PLATFORM.md) · Admin RBAC: [ADMIN_ROLE_HIERARCHY_AND_RBAC.md](ADMIN_ROLE_HIERARCHY_AND_RBAC.md)
 

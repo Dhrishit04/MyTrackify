@@ -1,0 +1,101 @@
+# ============================================
+# RabbitMQ — email exchange, retry queue and DLQ
+# ============================================
+# Admin UI (can read email bodies) is not exposed:
+#   kubectl port-forward -n mytrackify svc/mytrackify-rabbitmq 15672
+# ============================================
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mytrackify-rabbitmq
+  namespace: mytrackify
+  labels:
+    app: mytrackify
+    component: rabbitmq
+spec:
+  serviceName: mytrackify-rabbitmq
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mytrackify
+      component: rabbitmq
+  template:
+    metadata:
+      labels:
+        app: mytrackify
+        component: rabbitmq
+    spec:
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:4-management
+          # Shovel plugins add "Move messages" to the UI, which is how a DLQ message is replayed
+          command: ["sh", "-c", "rabbitmq-plugins enable --offline rabbitmq_shovel rabbitmq_shovel_management && exec docker-entrypoint.sh rabbitmq-server"]
+          ports:
+            - containerPort: 5672
+              name: amqp
+            - containerPort: 15672
+              name: management
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              valueFrom:
+                secretKeyRef:
+                  name: mytrackify-secrets
+                  key: RABBITMQ_USER
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: mytrackify-secrets
+                  key: RABBITMQ_PASSWORD
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            exec:
+              command: ["rabbitmq-diagnostics", "-q", "ping"]
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["rabbitmq-diagnostics", "-q", "ping"]
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          volumeMounts:
+            - name: rabbitdata
+              mountPath: /var/lib/rabbitmq
+  volumeClaimTemplates:
+    - metadata:
+        name: rabbitdata
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mytrackify-rabbitmq
+  namespace: mytrackify
+  labels:
+    app: mytrackify
+    component: rabbitmq
+spec:
+  type: ClusterIP
+  ports:
+    - port: 5672
+      targetPort: 5672
+      name: amqp
+    - port: 15672
+      targetPort: 15672
+      name: management
+  selector:
+    app: mytrackify
+    component: rabbitmq

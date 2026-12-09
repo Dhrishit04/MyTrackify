@@ -1,0 +1,27 @@
+# Alert rules for email delivery. Firing alerts show in Prometheus (Alerts tab) and Grafana (Alerting → Alert rules).
+# Alertmanager emails them (docker/alertmanager.yml).
+groups:
+  - name: email-delivery
+    rules:
+      - alert: EmailsInDeadLetterQueue
+        expr: rabbitmq_detailed_queue_messages{queue="notifications.email.dlq"} > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} email(s) parked in the DLQ"
+          description: >-
+            These emails failed every retry (or couldn't be parsed) and won't be sent on their own.
+            Fix the cause (usually SMTP), then replay them: RabbitMQ UI → notifications.email.dlq →
+            Move messages → notifications.email.
+
+      - alert: EmailOutboxNotDraining
+        expr: mytrackify_outbox_pending > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} email(s) stuck in the outbox for 5+ minutes"
+          description: >-
+            The relay normally empties email_outbox within seconds. A backlog this old means the backend
+            can't publish to RabbitMQ (broker down, or no queue bound yet). See last_error on the rows.

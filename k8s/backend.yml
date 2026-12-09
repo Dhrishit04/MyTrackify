@@ -72,6 +72,41 @@ spec:
                 configMapKeyRef:
                   name: mytrackify-config
                   key: APP_JWT_EXPIRATION_MS
+            - name: APP_BASE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: mytrackify-config
+                  key: APP_BASE_URL
+            - name: APP_SEARCH_ENGINE
+              valueFrom:
+                configMapKeyRef:
+                  name: mytrackify-config
+                  key: APP_SEARCH_ENGINE
+            - name: SPRING_ELASTICSEARCH_URIS
+              valueFrom:
+                configMapKeyRef:
+                  name: mytrackify-config
+                  key: SPRING_ELASTICSEARCH_URIS
+            - name: APP_NOTIFICATIONS_ENABLED
+              valueFrom:
+                configMapKeyRef:
+                  name: mytrackify-config
+                  key: APP_NOTIFICATIONS_ENABLED
+            - name: SPRING_RABBITMQ_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: mytrackify-config
+                  key: SPRING_RABBITMQ_HOST
+            - name: SPRING_RABBITMQ_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: mytrackify-secrets
+                  key: RABBITMQ_USER
+            - name: SPRING_RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mytrackify-secrets
+                  key: RABBITMQ_PASSWORD
           resources:
             requests:
               cpu: 250m

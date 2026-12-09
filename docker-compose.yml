@@ -8,6 +8,9 @@
 # Backend:  http://localhost:8080
 # Mailpit:  http://localhost:8025   (catches every email the app sends; nothing leaves your machine)
 # RabbitMQ: http://localhost:15672  (management UI; queues, retries, the email DLQ)
+# Grafana:  http://localhost:3001   (MyTrackify dashboard: outbox, queues, email outcomes, API latency)
+# Prometheus: http://localhost:9090
+# Alertmanager: http://localhost:9093 (alert emails go to Mailpit)
 # Postgres, Elasticsearch and RabbitMQ's AMQP port stay on the internal network.
 #
 # Defaults below are for local use only. Override any of them in a .env file.
@@ -140,7 +143,54 @@ services:
     ports:
       - "${FRONTEND_PORT:-3000}:80"
 
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    # Image defaults plus external-url, so links in alert emails open on this machine
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.external-url=http://localhost:${PROMETHEUS_PORT:-9090}
+    volumes:
+      - ./docker/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./docker/prometheus-alerts.yml:/etc/prometheus/alerts.yml:ro
+      - promdata:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+
+  # Emails firing alerts (DLQ, stuck outbox) — to Mailpit locally; see docker/alertmanager.yml
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --web.external-url=http://localhost:${ALERTMANAGER_PORT:-9093}
+    volumes:
+      - ./docker/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports:
+      - "127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093"
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      # Local only: anyone on this machine can view dashboards; log in as admin to edit
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-mytrackify_local}
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/mytrackify.json
+    volumes:
+      - ./docker/grafana/provisioning.yml:/etc/grafana/provisioning/datasources/mytrackify.yml:ro
+      - ./docker/grafana/provisioning.yml:/etc/grafana/provisioning/dashboards/mytrackify.yml:ro
+      - ./docker/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+
 volumes:
   pgdata:
   esdata:
   rabbitdata:
+  promdata:

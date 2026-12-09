@@ -1,6 +1,8 @@
 package com.mytrackify.notification;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
@@ -33,8 +35,9 @@ public class EmailListener {
     private final ObjectMapper json;
     private final String from;
     private final int maxAttempts;
+    private final Counter sent, retried, parked;
 
-    public EmailListener(JavaMailSender mail, RabbitTemplate rabbit, ObjectMapper json,
+    public EmailListener(JavaMailSender mail, RabbitTemplate rabbit, ObjectMapper json, MeterRegistry meters,
                          @Value("${app.mail.from}") String from,
                          @Value("${app.retry.max-attempts}") int maxAttempts) {
         this.mail = mail;
@@ -42,6 +45,9 @@ public class EmailListener {
         this.json = json;
         this.from = from;
         this.maxAttempts = maxAttempts;
+        this.sent = meters.counter("mytrackify.emails", "outcome", "sent");
+        this.retried = meters.counter("mytrackify.emails", "outcome", "retried");
+        this.parked = meters.counter("mytrackify.emails", "outcome", "parked");
     }
 
     @RabbitListener(queues = RabbitTopology.EMAIL_QUEUE)
@@ -68,6 +74,7 @@ public class EmailListener {
         msg.setText(email.body());
         try {
             mail.send(msg);
+            sent.increment();
             log.info("Sent \"{}\" (message {})", email.subject(), id);
         } catch (RuntimeException e) { // any failure, not just MailException, is bounded by the retry count
             long retries = retries(message);
@@ -77,6 +84,7 @@ public class EmailListener {
                 return;
             }
             log.warn("Couldn't send message {} (retry {} of {}): {}", id, retries + 1, maxAttempts, e.getMessage());
+            retried.increment();
             throw new AmqpRejectAndDontRequeueException("send failed, retrying later", e);
         }
     }
@@ -85,6 +93,7 @@ public class EmailListener {
     private void park(Message message) {
         message.getMessageProperties().setDeliveryMode(MessageDeliveryMode.PERSISTENT);
         rabbit.send(RabbitTopology.DLX, "", message);
+        parked.increment();
     }
 
     /** How many times the broker has already dead-lettered this message out of the main queue. */

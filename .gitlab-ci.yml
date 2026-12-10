@@ -3,7 +3,7 @@
 # ============================================
 # Stages:
 #   1. build   — Compile backend (Maven) + frontend (Vite)
-#   2. test    — Run backend unit tests + frontend lint and unit tests (Vitest)
+#   2. test    — Backend tests (Testcontainers PostgreSQL via dind), notification tests, frontend lint + Vitest, alert rules
 #   3. docker  — Build & push Docker images to GitLab Container Registry
 #   4. deploy  — Deploy to Kubernetes cluster (manual trigger)
 # ============================================
@@ -22,6 +22,9 @@ variables:
   BACKEND_IMAGE: "${CI_REGISTRY_IMAGE}/backend"
   FRONTEND_IMAGE: "${CI_REGISTRY_IMAGE}/frontend"
   NOTIFICATION_IMAGE: "${CI_REGISTRY_IMAGE}/notification"
+  # Maven's default repo (~/.m2) is outside the project, where GitLab can't cache it. Relative to the
+  # directory each job cd's into, so it lands in the cached backend/.m2 or notification-service/.m2.
+  MAVEN_OPTS: "-Dmaven.repo.local=.m2/repository"
   # Kubernetes
   KUBE_NAMESPACE: "mytrackify"
   # Docker-in-Docker
@@ -96,6 +99,9 @@ build-frontend:
 test-backend:
   stage: test
   image: maven:3.9.16-eclipse-temurin-25-alpine
+  # Docker for the Testcontainers tests (real PostgreSQL); DOCKER_HOST/TLS come from the global variables
+  services:
+    - docker:24.0.5-dind
   needs:
     - build-backend
   cache:

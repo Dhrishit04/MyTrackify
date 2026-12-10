@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Eye, EyeOff } from 'lucide-react';
@@ -8,6 +8,7 @@ import AuthShell from '../components/layout/AuthShell';
 export default function Login() {
   const { login, error, clearError, isLoading } = useAuth();
   const navigate = useNavigate();
+  const notice = (useLocation().state as { notice?: string } | null)?.notice;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -54,6 +55,9 @@ export default function Login() {
       subtitle="Sign in to your placement dashboard."
       footer={<>New to MyTrackify? <Link to="/register" className="text-surface-100 hover:underline underline-offset-4">Create an account</Link></>}
     >
+      {notice && !error && (
+        <p role="status" className="mb-5 rounded-md border border-white/10 px-3 py-2 text-sm text-surface-200">{notice}</p>
+      )}
       {error && (
         <div role="alert" className="mb-5 flex items-center gap-2 rounded-md border border-danger-400/25 px-3 py-2 text-sm text-danger-400">
           <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-danger-400" />
@@ -69,7 +73,10 @@ export default function Login() {
         </div>
 
         <div>
-          <label className="label-mono mb-1.5 block" htmlFor="login-password">Password</label>
+          <div className="mb-1.5 flex items-baseline justify-between">
+            <label className="label-mono block" htmlFor="login-password">Password</label>
+            <Link to="/forgot-password" className="text-xs text-surface-400 hover:text-surface-100">Forgot password?</Link>
+          </div>
           <div className="relative">
             <input id="login-password" type={showPassword ? 'text' : 'password'} value={password}
               onChange={(e) => setPassword(e.target.value)} placeholder="••••••••"

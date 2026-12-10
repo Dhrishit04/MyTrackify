@@ -25,6 +25,16 @@ export const authService = {
     return authData;
   },
 
+  /** Resolves with the server's message, which is the same whether or not the account exists. */
+  async forgotPassword(email: string): Promise<string> {
+    const response = await api.post('/auth/forgot-password', { email });
+    return response.data.message;
+  },
+
+  async resetPassword(token: string, password: string): Promise<void> {
+    await api.post('/auth/reset-password', { token, password });
+  },
+
   logout(): void {
     tokenStore.clear();
   },

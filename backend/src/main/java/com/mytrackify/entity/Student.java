@@ -92,6 +92,20 @@ public class Student {
     @Column(name = "email_digest", nullable = false)
     private Boolean emailDigest = false;
 
+    /** SHA-256 of the emailed reset token; the token itself is never stored. */
+    @JsonIgnore
+    @Column(name = "password_reset_hash", length = 64, unique = true)
+    private String passwordResetHash;
+
+    @JsonIgnore
+    @Column(name = "password_reset_expires_at")
+    private LocalDateTime passwordResetExpiresAt;
+
+    /** Tokens issued before this are rejected, so a reset signs out every other session. */
+    @JsonIgnore
+    @Column(name = "password_changed_at")
+    private LocalDateTime passwordChangedAt;
+
     @PrePersist
     protected void onCreate() {
         this.createdAt = LocalDateTime.now();

@@ -6,6 +6,7 @@ import com.mytrackify.dto.response.StudentViews.JourneyView;
 import com.mytrackify.dto.response.StudentViews.SearchQuery;
 import com.mytrackify.dto.response.StudentViews.SearchResult;
 import com.mytrackify.search.ExperienceSearchService;
+import com.mytrackify.security.RateLimiter;
 import com.mytrackify.service.InsightsService;
 import java.util.List;
 import java.util.Map;
@@ -25,18 +26,21 @@ public class ExperienceController {
     private final InterviewService interviewService;
     private final InsightsService insightsService;
     private final ExperienceSearchService searchService;
+    private final RateLimiter rateLimiter;
 
     public ExperienceController(InterviewService interviewService, InsightsService insightsService,
-                                ExperienceSearchService searchService) {
+                                ExperienceSearchService searchService, RateLimiter rateLimiter) {
         this.interviewService = interviewService;
         this.insightsService = insightsService;
         this.searchService = searchService;
+        this.rateLimiter = rateLimiter;
     }
 
     @PostMapping
     public ResponseEntity<ApiResponse<String>> logExperience(
             @AuthenticationPrincipal Student student,
             @Valid @RequestBody LogExperienceRequest request) {
+        rateLimiter.check("student-" + student.getId(), "LOG_EXPERIENCE"); // each one emails everyone who saved the company
         interviewService.logExperience(student.getId(), request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("Experience logged successfully",

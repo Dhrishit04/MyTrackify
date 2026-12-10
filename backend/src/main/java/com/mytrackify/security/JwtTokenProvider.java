@@ -73,6 +73,13 @@ public class JwtTokenProvider {
         return Long.parseLong(claims.getSubject());
     }
 
+    /** False for a token issued before the given time. */
+    public boolean issuedNotBefore(String token, java.time.LocalDateTime time) {
+        if (time == null) return true;
+        Date issued = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload().getIssuedAt();
+        return issued != null && !issued.toInstant().isBefore(time.atZone(java.time.ZoneId.systemDefault()).toInstant());
+    }
+
     public boolean validateToken(String token) {
         try {
             Jwts.parser().verifyWith(key).build().parseSignedClaims(token);

@@ -43,6 +43,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
             studentRepository.findById(userId)
                     .filter(s -> Boolean.TRUE.equals(s.getIsActive()))
+                    .filter(s -> tokenProvider.issuedNotBefore(token, s.getPasswordChangedAt())) // signed out by a reset
                     .ifPresent(student -> {
                 String authority;
                 Optional<AdminUser> adminUser = adminUserRepository.findByStudentId(userId);

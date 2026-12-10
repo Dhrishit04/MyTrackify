@@ -1,5 +1,6 @@
 package com.mytrackify.security;
 
+import com.mytrackify.exception.TooManyRequestsException;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
@@ -16,7 +17,15 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class RateLimiter {
 
     private static final int DEFAULT_MAX = 10;
-    private static final int FLAG_MAX = 50;
+    /** Per-minute limits; actions ending in _IP are keyed by client address, the rest by account. */
+    private static final Map<String, Integer> LIMITS = Map.of(
+            "FLAG", 50,
+            "LOGIN", 10,
+            "LOGIN_IP", 30,           // password spraying across many emails from one address
+            "REGISTER_IP", 10,
+            "LOG_EXPERIENCE", 5,
+            "PASSWORD_RESET", 3,      // each one sends an email
+            "PASSWORD_RESET_IP", 10);
     private static final long WINDOW_MS = 60_000;
     /** Keys are attacker-influenced (login emails) — cap the map so it can't grow unbounded. */
     private static final int MAX_KEYS = 10_000;
@@ -35,7 +44,14 @@ public class RateLimiter {
             existing.count.incrementAndGet();
             return existing;
         });
-        return window.count.get() <= ("FLAG".equals(action) ? FLAG_MAX : DEFAULT_MAX);
+        return window.count.get() <= LIMITS.getOrDefault(action, DEFAULT_MAX);
+    }
+
+    /** Throws (→ 429) once the subject has used up this action's limit for the current minute. */
+    public void check(String subject, String action) {
+        if (!allowRequest(subject, action)) {
+            throw new TooManyRequestsException("Too many attempts. Try again in a minute.");
+        }
     }
 
     private record Window(long start, AtomicInteger count) {}

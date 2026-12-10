@@ -6,6 +6,7 @@ import com.mytrackify.dto.response.AuthResponse;
 import com.mytrackify.entity.AdminUser;
 import com.mytrackify.entity.Student;
 import com.mytrackify.exception.UnauthorizedException;
+import com.mytrackify.notify.MailService;
 import com.mytrackify.repository.AdminUserRepository;
 import com.mytrackify.repository.StudentRepository;
 import com.mytrackify.security.JwtTokenProvider;
@@ -13,7 +14,15 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HexFormat;
 
 @Service
 public class AuthService {
@@ -22,15 +31,20 @@ public class AuthService {
     private final AdminUserRepository adminUserRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider tokenProvider;
+    private final MailService mailService;
+    private static final SecureRandom RANDOM = new SecureRandom();
+    static final int RESET_TOKEN_MINUTES = 30;
 
     public AuthService(StudentRepository studentRepository,
                        AdminUserRepository adminUserRepository,
                        PasswordEncoder passwordEncoder,
-                       JwtTokenProvider tokenProvider) {
+                       JwtTokenProvider tokenProvider,
+                       MailService mailService) {
         this.studentRepository = studentRepository;
         this.adminUserRepository = adminUserRepository;
         this.passwordEncoder = passwordEncoder;
         this.tokenProvider = tokenProvider;
+        this.mailService = mailService;
     }
 
     @Transactional
@@ -84,6 +98,52 @@ public class AuthService {
                 .tokenType("Bearer")
                 .user(toStudentSummary(student))
                 .build();
+    }
+
+    /**
+     * Emails a single-use reset link valid for 30 minutes. Says nothing about whether the
+     * account exists: the caller always gets the same answer.
+     */
+    @Transactional
+    public void requestPasswordReset(String email) {
+        studentRepository.findByEmail(email).filter(s -> Boolean.TRUE.equals(s.getIsActive())).ifPresent(s -> {
+            byte[] raw = new byte[32];
+            RANDOM.nextBytes(raw);
+            String token = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
+            s.setPasswordResetHash(sha256(token));
+            s.setPasswordResetExpiresAt(LocalDateTime.now().plusMinutes(RESET_TOKEN_MINUTES));
+            studentRepository.save(s);
+            mailService.send(s.getEmail(), "Reset your MyTrackify password",
+                    "Someone asked to reset the password for this account. If it was you, choose a new one here "
+                            + "(the link works once, for " + RESET_TOKEN_MINUTES + " minutes):\n\n"
+                            + mailService.url("/reset-password?token=" + token) + "\n\n"
+                            + "If it wasn't you, ignore this email; your password stays the same.");
+        });
+    }
+
+    /** Sets the new password, spends the token and signs out every existing session. */
+    @Transactional
+    public void resetPassword(String token, String newPassword) {
+        Student s = studentRepository.findByPasswordResetHash(sha256(token))
+                .filter(st -> st.getPasswordResetExpiresAt() != null
+                        && st.getPasswordResetExpiresAt().isAfter(LocalDateTime.now()))
+                .orElseThrow(() -> new IllegalArgumentException("This reset link is invalid or has expired"));
+        s.setPasswordHash(passwordEncoder.encode(newPassword));
+        s.setPasswordResetHash(null);
+        s.setPasswordResetExpiresAt(null);
+        // Rounded up to the next second: JWT issue times are whole seconds, so a token from earlier
+        // in this same second must still count as "before".
+        s.setPasswordChangedAt(LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS).plusSeconds(1));
+        studentRepository.save(s);
+    }
+
+    static String sha256(String value) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e); // every JVM ships SHA-256
+        }
     }
 
     private AuthResponse.StudentSummary toStudentSummary(Student student) {

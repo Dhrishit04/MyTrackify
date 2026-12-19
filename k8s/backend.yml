@@ -157,6 +157,26 @@ spec:
     app: mytrackify
     component: backend
 ---
+# Alias: the frontend image's nginx proxies /api to "backend:8080" (the compose
+# service name) and refuses to start if that name doesn't resolve.
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: mytrackify
+  labels:
+    app: mytrackify
+    component: backend
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8080
+      targetPort: 8080
+      protocol: TCP
+  selector:
+    app: mytrackify
+    component: backend
+---
 # HPA — Auto-scale backend based on CPU
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler

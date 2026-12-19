@@ -127,7 +127,7 @@ The Grafana dashboard shows the same story as graphs: emails waiting in the outb
 
 Two Prometheus alerts ([docker/prometheus-alerts.yml](docker/prometheus-alerts.yml)) cover the failure modes: `EmailsInDeadLetterQueue` (anything in the DLQ for 1 minute) and `EmailOutboxNotDraining` (outbox non-empty for 5 minutes, i.e. the backend can't reach RabbitMQ). Alertmanager emails them (and again when they clear) to `ops@mytrackify.local`, which lands in Mailpit locally; to use a real inbox, set the SMTP server and recipient in [docker/alertmanager.yml](docker/alertmanager.yml).
 
-**Deploying.** `docker-compose.prod.yml` and `k8s/` run the full stack, including Elasticsearch, RabbitMQ and the notification service. Set the SMTP details: in compose, `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM`, plus `RABBITMQ_PASSWORD` and `APP_BASE_URL`; in Kubernetes, `SMTP_*`/`MAIL_FROM` in `configmap.yml` and the credentials in `secrets.yml`. STARTTLS and SMTP auth are on by default.
+**Deploying.** `docker-compose.prod.yml` and `k8s/` run the full stack, including Elasticsearch, RabbitMQ and the notification service. Set the SMTP details: in compose, `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM`, plus `RABBITMQ_PASSWORD` and `APP_BASE_URL`; in Kubernetes, `SMTP_*`/`MAIL_FROM` in `configmap.yml` and the credentials as two hand-made secrets (`k8s/secrets.yml` shows the keys and the commands; CI checks they exist but never applies that file). STARTTLS and SMTP auth are on by default.
 
 Full product spec: [CAMPUS_PLACEMENT_INTELLIGENCE_PLATFORM.md](CAMPUS_PLACEMENT_INTELLIGENCE_PLATFORM.md) · Admin RBAC: [ADMIN_ROLE_HIERARCHY_AND_RBAC.md](ADMIN_ROLE_HIERARCHY_AND_RBAC.md)
 

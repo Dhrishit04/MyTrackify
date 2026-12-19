@@ -4,6 +4,7 @@ import com.mytrackify.entity.Student;
 import com.mytrackify.event.DomainEvents;
 import com.mytrackify.service.NotificationService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -18,9 +19,10 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Live push for the notification bell (Server-Sent Events). The event carries no payload: it tells the
  * browser "something new", and the browser re-reads its feed through the normal authenticated API.
- * ponytail: subscribers live in this JVM's memory, so with several backend replicas a push only reaches
- * clients connected to the replica that handled the write. Fan out through Postgres LISTEN/NOTIFY or
- * Redis pub/sub when scaling out; the browser also re-reads its feed on every reconnect.
+ * Subscribers live in this JVM's memory. With a broker (app.notifications.enabled) LiveFanout passes each
+ * ping through RabbitMQ to every backend copy, so browsers connected to any copy hear it; without one
+ * there's a single copy and the ping is delivered here directly. The browser also re-reads its feed on
+ * every reconnect.
  */
 @Component
 @Slf4j
@@ -32,6 +34,12 @@ public class NotificationStream {
     private record Subscriber(Long studentId, Set<String> groups, SseEmitter emitter) {}
 
     private final Set<Subscriber> subscribers = ConcurrentHashMap.newKeySet();
+    /** True when LiveFanout carries pings between backend copies. */
+    private final boolean fannedOut;
+
+    public NotificationStream(@Value("${app.notifications.enabled}") boolean fannedOut) {
+        this.fannedOut = fannedOut;
+    }
 
     public SseEmitter subscribe(Student student) {
         SseEmitter emitter = new SseEmitter(TIMEOUT_MS);
@@ -46,6 +54,11 @@ public class NotificationStream {
 
     @TransactionalEventListener(fallbackExecution = true)
     public void onNotificationsCreated(DomainEvents.NotificationsCreated e) {
+        if (!fannedOut) deliver(e);
+    }
+
+    /** Pings the browsers connected to this copy that the notifications are for. */
+    public void deliver(DomainEvents.NotificationsCreated e) {
         for (Subscriber sub : subscribers) {
             if (e.studentIds().contains(sub.studentId()) || !Collections.disjoint(e.groups(), sub.groups())) {
                 send(sub, SseEmitter.event().name("notification").data("new"));

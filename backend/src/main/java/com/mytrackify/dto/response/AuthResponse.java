@@ -30,6 +30,7 @@ public class AuthResponse {
         private Integer graduationYear;
         private String cgpaRange;
         private String role;
+        private Boolean emailVerified;
 
         // Admin RBAC fields (null when the user is not an admin)
         private Boolean isAdmin;

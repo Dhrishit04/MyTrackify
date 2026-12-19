@@ -65,6 +65,11 @@ public class AuthService {
                 .build();
 
         student = studentRepository.save(student);
+        if (mailService.isEnabled()) {
+            sendVerification(student);
+        } else {
+            student.setEmailVerifiedAt(LocalDateTime.now()); // no way to deliver a link, so nothing to wait for
+        }
 
         String token = tokenProvider.generateToken(student);
 
@@ -100,6 +105,41 @@ public class AuthService {
                 .build();
     }
 
+    /** Emails a new confirmation link; any earlier link stops working. */
+    @Transactional
+    public void resendVerification(Student student) {
+        Student s = studentRepository.findById(student.getId()).orElseThrow();
+        if (s.getEmailVerifiedAt() != null) {
+            throw new IllegalArgumentException("Your email is already confirmed");
+        }
+        sendVerification(s);
+    }
+
+    @Transactional
+    public void verifyEmail(String token) {
+        Student s = studentRepository.findByEmailVerifyHash(sha256(token))
+                .orElseThrow(() -> new IllegalArgumentException("This confirmation link is invalid or was already used"));
+        s.setEmailVerifiedAt(LocalDateTime.now());
+        s.setEmailVerifyHash(null);
+        studentRepository.save(s);
+    }
+
+    private void sendVerification(Student s) {
+        String token = newToken();
+        s.setEmailVerifyHash(sha256(token));
+        studentRepository.save(s);
+        mailService.send(s.getEmail(), "Confirm your MyTrackify email",
+                "Confirm this is your email to start sharing interview experiences:\n\n"
+                        + mailService.url("/verify-email?token=" + token) + "\n\n"
+                        + "If you didn't sign up for MyTrackify, ignore this email.");
+    }
+
+    private static String newToken() {
+        byte[] raw = new byte[32];
+        RANDOM.nextBytes(raw);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
+    }
+
     /**
      * Emails a single-use reset link valid for 30 minutes. Says nothing about whether the
      * account exists: the caller always gets the same answer.
@@ -107,9 +147,7 @@ public class AuthService {
     @Transactional
     public void requestPasswordReset(String email) {
         studentRepository.findByEmail(email).filter(s -> Boolean.TRUE.equals(s.getIsActive())).ifPresent(s -> {
-            byte[] raw = new byte[32];
-            RANDOM.nextBytes(raw);
-            String token = Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
+            String token = newToken();
             s.setPasswordResetHash(sha256(token));
             s.setPasswordResetExpiresAt(LocalDateTime.now().plusMinutes(RESET_TOKEN_MINUTES));
             studentRepository.save(s);
@@ -154,7 +192,8 @@ public class AuthService {
                 .branch(student.getBranch())
                 .graduationYear(student.getGraduationYear())
                 .cgpaRange(student.getCgpaRange())
-                .role(student.getRole());
+                .role(student.getRole())
+                .emailVerified(student.getEmailVerifiedAt() != null);
 
         adminUserRepository.findByStudentId(student.getId()).ifPresent(admin -> {
             if (admin.isAdmin()) {

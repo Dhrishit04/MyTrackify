@@ -52,7 +52,8 @@ class AuthAbuseTests {
         return studentRepository.save(Student.builder()
                 .email(email).passwordHash(passwordEncoder.encode("oldpass1"))
                 .collegeId("C").graduationYear(2025).branch("CSE")
-                .anonymizedId("ID_" + email).isActive(true).role("STUDENT").build());
+                .anonymizedId("ID_" + email).isActive(true).role("STUDENT")
+                .emailVerifiedAt(LocalDateTime.now()).build());
     }
 
     /** Each test uses its own client address so limits don't leak between tests. */

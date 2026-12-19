@@ -250,10 +250,16 @@ export default function AdminPanel() {
 
           {/* Placement Chart */}
           {placementReport && placementReport.byCompany && placementReport.byCompany.length > 0 && (
-            <div className="glass rounded-md p-6">
-              <div className="flex items-center justify-between mb-4">
+            <div id="placement-report" className="glass rounded-md p-6">
+              <p className="hidden print:block mb-2 text-xs">MyTrackify placement report · {new Date().toLocaleDateString()}</p>
+              <div className="flex items-center justify-between gap-3 mb-4">
                 <h3 className="text-sm font-semibold text-white">Placement Success Rate by Company</h3>
-                <span className="text-xs text-surface-400">Overall: {placementReport.successRate}%</span>
+                <span className="ml-auto text-xs text-surface-400">Overall: {placementReport.successRate}% ({placementReport.totalOffers}/{placementReport.totalApplications})</span>
+                {/* The browser's print dialog saves it as a PDF */}
+                <button type="button" onClick={() => window.print()}
+                  className="print:hidden rounded-full border border-white/15 px-3 py-1 text-xs text-surface-200 hover:bg-white/10">
+                  Save as PDF
+                </button>
               </div>
               {placementReport.honestPlacementRate !== undefined && (
                 <p className="mb-4 text-xs text-surface-300" id="honest-placement">
@@ -263,8 +269,9 @@ export default function AdminPanel() {
                 </p>
               )}
               <div className="space-y-2">
-                {placementReport.byCompany.slice(0, 10).map((c: PlacementCompanyStat) => (
-                  <div key={c.company} className="flex items-center gap-3">
+                {/* Top 10 on screen, every company in the PDF */}
+                {placementReport.byCompany.map((c: PlacementCompanyStat, i: number) => (
+                  <div key={c.company} className={`items-center gap-3 ${i < 10 ? 'flex' : 'hidden print:flex'}`}>
                     <span className="text-xs text-surface-300 w-24 truncate text-right shrink-0">{c.company}</span>
                     <div className="flex-1 h-5 rounded-full bg-surface-800 overflow-hidden">
                       <div className="h-full rounded-full bg-primary-500 transition-all"

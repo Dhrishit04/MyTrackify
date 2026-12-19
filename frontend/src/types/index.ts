@@ -31,6 +31,8 @@ export interface StudentProfile extends Student {
   adminAccessLevel?: number;
   scope?: string;
   permissions?: string[];
+  /** False until the sign-up link is opened. Missing on sessions saved before confirmation existed. */
+  emailVerified?: boolean;
 }
 
 // --- Admin RBAC ---
@@ -469,6 +471,7 @@ export interface AuthContextType {
   login: (credentials: LoginRequest) => Promise<StudentProfile>;
   register: (data: RegisterRequest) => Promise<void>;
   logout: () => void;
+  markEmailVerified: () => void;
   error: string | null;
   clearError: () => void;
 }

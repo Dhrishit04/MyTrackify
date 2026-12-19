@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, type ReactNode } from 'react';
 import type { StudentProfile, LoginRequest, RegisterRequest, AdminLevel } from '../types';
 import { authService } from '../services/authService';
+import { tokenStore } from '../services/tokenStore';
 import { AuthContext } from './authContextData';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -65,6 +66,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clearError = useCallback(() => setError(null), []);
 
+  const markEmailVerified = useCallback(() => {
+    setUser(u => {
+      if (!u) return u;
+      const next = { ...u, emailVerified: true };
+      tokenStore.setUser(next);
+      return next;
+    });
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
@@ -77,6 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         login,
         register,
         logout,
+        markEmailVerified,
         error,
         clearError,
       }}

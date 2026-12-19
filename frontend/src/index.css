@@ -320,3 +320,33 @@ textarea.input-dark { border-radius: 16px; }
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+
+/* Admin "Save as PDF": print only the placement report, in black on white */
+@media print {
+  html, body { background: #fff !important; }
+  /* Hidden elements still take up space: pin the report to the top-left of the page instead */
+  body * {
+    visibility: hidden;
+    position: static !important;
+    /* each of these would make an ancestor the report's containing block */
+    transform: none !important;
+    filter: none !important;
+    backdrop-filter: none !important;
+    animation: none !important;
+    opacity: 1 !important; /* fade-in animations start at 0 */
+  }
+  #placement-report, #placement-report * {
+    visibility: visible;
+    color: #000 !important;
+    box-shadow: none !important;
+  }
+  #placement-report {
+    position: absolute !important;
+    inset: 0 0 auto 0;
+    background: #fff !important;
+    border: 0 !important;
+    print-color-adjust: exact;
+  }
+  #placement-report .bg-surface-800 { background: #e5e5e5 !important; }
+  #placement-report .bg-primary-500 { background: #333 !important; }
+}

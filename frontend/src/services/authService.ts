@@ -35,6 +35,16 @@ export const authService = {
     await api.post('/auth/reset-password', { token, password });
   },
 
+  async verifyEmail(token: string): Promise<string> {
+    const response = await api.post('/auth/verify-email', { token });
+    return response.data.message;
+  },
+
+  async resendVerification(): Promise<string> {
+    const response = await api.post('/students/me/verification-email');
+    return response.data.message;
+  },
+
   logout(): void {
     tokenStore.clear();
   },

@@ -1,5 +1,6 @@
 package com.mytrackify.controller;
 
+import com.mytrackify.exception.ForbiddenException;
 import com.mytrackify.dto.request.LogExperienceRequest;
 import com.mytrackify.dto.response.ApiResponse;
 import com.mytrackify.dto.response.StudentViews.JourneyView;
@@ -40,6 +41,9 @@ public class ExperienceController {
     public ResponseEntity<ApiResponse<String>> logExperience(
             @AuthenticationPrincipal Student student,
             @Valid @RequestBody LogExperienceRequest request) {
+        if (student.getEmailVerifiedAt() == null) {
+            throw new ForbiddenException("Confirm your email first: open the link we sent when you signed up.");
+        }
         rateLimiter.check("student-" + student.getId(), "LOG_EXPERIENCE"); // each one emails everyone who saved the company
         interviewService.logExperience(student.getId(), request);
         return ResponseEntity.status(HttpStatus.CREATED)

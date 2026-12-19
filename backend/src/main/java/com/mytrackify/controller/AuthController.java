@@ -4,6 +4,7 @@ import com.mytrackify.dto.request.ForgotPasswordRequest;
 import com.mytrackify.dto.request.LoginRequest;
 import com.mytrackify.dto.request.RegisterRequest;
 import com.mytrackify.dto.request.ResetPasswordRequest;
+import com.mytrackify.dto.request.VerifyEmailRequest;
 import com.mytrackify.dto.response.ApiResponse;
 import com.mytrackify.dto.response.AuthResponse;
 import com.mytrackify.security.RateLimiter;
@@ -62,5 +63,13 @@ public class AuthController {
         rateLimiter.check(http.getRemoteAddr(), "PASSWORD_RESET_IP");
         authService.resetPassword(request.token(), request.password());
         return ResponseEntity.ok(ApiResponse.success(null, "Password changed. Sign in with the new one."));
+    }
+
+    @PostMapping("/verify-email")
+    public ResponseEntity<ApiResponse<Void>> verifyEmail(@Valid @RequestBody VerifyEmailRequest request,
+                                                         HttpServletRequest http) {
+        rateLimiter.check(http.getRemoteAddr(), "VERIFY_EMAIL_IP");
+        authService.verifyEmail(request.token());
+        return ResponseEntity.ok(ApiResponse.success(null, "Email confirmed. You can share experiences now."));
     }
 }

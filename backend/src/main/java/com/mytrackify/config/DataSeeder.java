@@ -156,6 +156,7 @@ public class DataSeeder {
                         .cgpaRange("N/A")
                         .anonymizedId("ADMIN_" + System.nanoTime())
                         .isActive(true)
+                        .emailVerifiedAt(java.time.LocalDateTime.now())
                         .role("ADMIN")
                         .build());
                 log.warn("Created bootstrap SYSTEM_ADMIN {}", bootstrapAdminEmail);
@@ -185,6 +186,7 @@ public class DataSeeder {
                             .cgpaRange("N/A")
                             .anonymizedId("BACKUP_" + System.nanoTime())
                             .isActive(true)
+                            .emailVerifiedAt(java.time.LocalDateTime.now())
                             .role("ADMIN")
                             .build());
                     log.warn("Created backup SYSTEM_ADMIN {}", backupAdminEmail);

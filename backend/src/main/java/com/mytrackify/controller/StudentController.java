@@ -1,5 +1,7 @@
 package com.mytrackify.controller;
 
+import com.mytrackify.security.RateLimiter;
+import com.mytrackify.service.AuthService;
 import com.mytrackify.dto.response.StudentViews.SettingsView;
 import com.mytrackify.notify.NotificationStream;
 import com.mytrackify.service.AccountService;
@@ -30,9 +32,14 @@ public class StudentController {
     private final NotificationService notificationService;
     private final NotificationStream notificationStream;
     private final AccountService accountService;
+    private final AuthService authService;
+    private final RateLimiter rateLimiter;
 
     public StudentController(InsightsService insightsService, NotificationService notificationService,
-                             NotificationStream notificationStream, AccountService accountService) {
+                             NotificationStream notificationStream, AccountService accountService,
+                             AuthService authService, RateLimiter rateLimiter) {
+        this.authService = authService;
+        this.rateLimiter = rateLimiter;
         this.insightsService = insightsService;
         this.notificationService = notificationService;
         this.notificationStream = notificationStream;
@@ -42,6 +49,13 @@ public class StudentController {
     @GetMapping("/me")
     public ResponseEntity<ApiResponse<ProfileView>> me(@AuthenticationPrincipal Student student) {
         return ResponseEntity.ok(ApiResponse.success(insightsService.getProfile(student.getId())));
+    }
+
+    @PostMapping("/me/verification-email")
+    public ResponseEntity<ApiResponse<Void>> resendVerification(@AuthenticationPrincipal Student student) {
+        rateLimiter.check("student-" + student.getId(), "VERIFY_EMAIL");
+        authService.resendVerification(student);
+        return ResponseEntity.ok(ApiResponse.success(null, "A new confirmation link is on its way."));
     }
 
     @PutMapping("/me")

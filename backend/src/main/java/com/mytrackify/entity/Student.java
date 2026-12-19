@@ -106,6 +106,16 @@ public class Student {
     @Column(name = "password_changed_at")
     private LocalDateTime passwordChangedAt;
 
+    /** Null until the student opens the link emailed at sign-up. */
+    @JsonIgnore
+    @Column(name = "email_verified_at")
+    private LocalDateTime emailVerifiedAt;
+
+    /** SHA-256 of the emailed verification token; replaced when a new link is sent. */
+    @JsonIgnore
+    @Column(name = "email_verify_hash", length = 64, unique = true)
+    private String emailVerifyHash;
+
     @PrePersist
     protected void onCreate() {
         this.createdAt = LocalDateTime.now();

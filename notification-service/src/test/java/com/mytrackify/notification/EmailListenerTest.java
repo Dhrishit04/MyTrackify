@@ -3,7 +3,6 @@ package com.mytrackify.notification;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
-import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.core.MessageProperties;
@@ -14,7 +13,6 @@ import org.springframework.mail.javamail.JavaMailSender;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -37,7 +35,7 @@ class EmailListenerTest {
     void countsEachOutcome() {
         listener.onMessage(message(JSON, null));
         doThrow(new MailSendException("smtp down")).when(mail).send(any(SimpleMailMessage.class));
-        assertThrows(AmqpRejectAndDontRequeueException.class, () -> listener.onMessage(message(JSON, 0L)));
+        listener.onMessage(message(JSON, 0L));
         listener.onMessage(message(JSON, 3L));
         listener.onMessage(message("not json", null));
 
@@ -64,7 +62,7 @@ class EmailListenerTest {
         doThrow(new MailSendException("smtp down")).doNothing().when(mail).send(any(SimpleMailMessage.class));
         Message m = message(JSON, 0L);
 
-        assertThrows(AmqpRejectAndDontRequeueException.class, () -> listener.onMessage(m));
+        listener.onMessage(m);
         listener.onMessage(m);
 
         verify(mail, times(2)).send(any(SimpleMailMessage.class));
@@ -81,27 +79,31 @@ class EmailListenerTest {
     }
 
     @Test
-    void parkingRecordsRetriesSoFar() {
+    void parkingRecordsRetriesSoFarAndResetsTheCount() {
         doThrow(new MailSendException("smtp down")).when(mail).send(any(SimpleMailMessage.class));
         Message m = message(JSON, 3L);
 
         listener.onMessage(m);
-        assertEquals(3L, ((Number) m.getMessageProperties().getHeaders().get(EmailListener.RETRY_BASE_HEADER)).longValue());
+        var headers = m.getMessageProperties().getHeaders();
+        assertEquals(3L, ((Number) headers.get(EmailListener.PARKED_AFTER_HEADER)).longValue());
+        assertNull(headers.get(EmailListener.RETRIES_HEADER)); // so a replay from the DLQ starts over
     }
 
     @Test
-    void messageReplayedFromDlqGetsFreshRetries() {
+    void retriesBackOff10sThen1mThen10m() {
         doThrow(new MailSendException("smtp down")).when(mail).send(any(SimpleMailMessage.class));
-        Message replayed = message(JSON, 4L); // parked at 3, failed once more since the replay
-        replayed.getMessageProperties().setHeader(EmailListener.RETRY_BASE_HEADER, 3L);
+        Message m = message(JSON, null);
 
-        assertThrows(AmqpRejectAndDontRequeueException.class, () -> listener.onMessage(replayed));
-        verifyNoInteractions(rabbit);
+        for (String queue : List.of("notifications.email.delay.10s", "notifications.email.delay.1m",
+                "notifications.email.delay.10m")) {
+            assertDoesNotThrow(() -> listener.onMessage(m));
+            verify(rabbit).send("", queue, m);
+        }
+        assertEquals(3L, ((Number) m.getMessageProperties().getHeaders().get(EmailListener.RETRIES_HEADER)).longValue());
+        assertEquals(MessageDeliveryMode.PERSISTENT, m.getMessageProperties().getDeliveryMode());
 
-        Message exhausted = message(JSON, 6L);
-        exhausted.getMessageProperties().setHeader(EmailListener.RETRY_BASE_HEADER, 3L);
-        listener.onMessage(exhausted);
-        verify(rabbit).send(RabbitTopology.DLX, "", exhausted);
+        listener.onMessage(m);
+        verify(rabbit).send(RabbitTopology.DLX, "", m);
     }
 
     private static final String JSON = "{\"to\":\"a@x\",\"subject\":\"Hi\",\"body\":\"Hello\"}";
@@ -120,11 +122,12 @@ class EmailListenerTest {
     }
 
     @Test
-    void failureBeforeLastAttemptIsRejectedForRetry() {
+    void failureBeforeLastAttemptIsDelayedForRetry() {
         doThrow(new MailSendException("smtp down")).when(mail).send(any(SimpleMailMessage.class));
 
-        assertThrows(AmqpRejectAndDontRequeueException.class, () -> listener.onMessage(message(JSON, 2L)));
-        verifyNoInteractions(rabbit);
+        Message m = message(JSON, 2L);
+        assertDoesNotThrow(() -> listener.onMessage(m));
+        verify(rabbit).send("", "notifications.email.delay.10m", m);
     }
 
     @Test
@@ -141,7 +144,7 @@ class EmailListenerTest {
     void unexpectedErrorIsRetriedThenParkedNotLoopedForever() {
         doThrow(new IllegalStateException("boom")).when(mail).send(any(SimpleMailMessage.class));
 
-        assertThrows(AmqpRejectAndDontRequeueException.class, () -> listener.onMessage(message(JSON, 0L)));
+        listener.onMessage(message(JSON, 0L));
         Message last = message(JSON, 3L);
         assertDoesNotThrow(() -> listener.onMessage(last));
         verify(rabbit).send(RabbitTopology.DLX, "", last);
@@ -167,13 +170,13 @@ class EmailListenerTest {
         verifyNoInteractions(mail);
     }
 
-    /** retries = how many times the broker has dead-lettered it out of the main queue (x-death count). */
+    /** retries = how many times the listener has already sent it round a delay queue. */
     private static Message message(String body, Long retries) {
         MessageProperties props = new MessageProperties();
         props.setMessageId(UUID.randomUUID().toString());
         props.setDeliveryMode(null); // as received: Spring moves it to receivedDeliveryMode
         if (retries != null) {
-            props.setHeader("x-death", List.of(Map.of("queue", RabbitTopology.EMAIL_QUEUE, "count", retries)));
+            props.setHeader(EmailListener.RETRIES_HEADER, retries);
         }
         return new Message(body.getBytes(StandardCharsets.UTF_8), props);
     }

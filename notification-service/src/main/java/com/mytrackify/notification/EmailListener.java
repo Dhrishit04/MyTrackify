@@ -5,7 +5,6 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
@@ -21,14 +20,13 @@ import jakarta.mail.internet.InternetAddress;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * Delivers one email per message. A failed send is rejected (→ retry queue, back in 10 s);
- * once it has already been retried max-attempts times, the message is parked in the DLQ as-is
- * (headers included) so it can be inspected and shovelled back from the RabbitMQ UI.
+ * Delivers one email per message. A failed send goes round a delay queue and comes back after
+ * 10 s, then 1 m, then 10 m; once it has been retried max-attempts times, the message is parked in
+ * the DLQ as-is (headers included) so it can be inspected and shovelled back from the RabbitMQ UI.
  * An address that can't be parsed is parked straight away: retrying can't fix it.
  * The same message id is sent at most once while this process is up (the backend re-publishes when
  * a broker confirm is lost). A crash between SMTP accepting and the ack can still send it twice.
@@ -37,8 +35,10 @@ import java.util.Set;
 public class EmailListener {
 
     private static final Logger log = LoggerFactory.getLogger(EmailListener.class);
-    /** Set when parking: the x-death count so far, so a message replayed from the DLQ gets a fresh set of retries. */
-    static final String RETRY_BASE_HEADER = "x-mytrackify-retry-base";
+    /** Retries so far. Removed when parking, so a message replayed from the DLQ gets a fresh set. */
+    static final String RETRIES_HEADER = "x-mytrackify-retries";
+    /** Set when parking, for whoever inspects the DLQ: how many retries it had. */
+    static final String PARKED_AFTER_HEADER = "x-mytrackify-parked-after-retries";
     private static final int REMEMBERED_IDS = 10_000;
 
     private final JavaMailSender mail;
@@ -116,36 +116,28 @@ public class EmailListener {
                 park(message);
                 return;
             }
-            log.warn("Couldn't send message {} (retry {} of {}): {}", id, retries + 1, maxAttempts, e.getMessage());
+            String delayQueue = RabbitTopology.delayQueue(retries);
+            log.warn("Couldn't send message {} (retry {} of {} via {}): {}", id, retries + 1, maxAttempts, delayQueue, e.getMessage());
+            // A copy goes round the delay queue and this one is acked. If that publish throws, the
+            // exception rejects the message into the old fixed 10 s retry queue instead.
+            message.getMessageProperties().setHeader(RETRIES_HEADER, retries + 1);
+            message.getMessageProperties().setDeliveryMode(MessageDeliveryMode.PERSISTENT);
+            rabbit.send("", delayQueue, message);
             retried.increment();
-            throw new AmqpRejectAndDontRequeueException("send failed, retrying later", e);
         }
     }
 
     /** Headers and body kept as-is for replay. Persistent: received messages come back with no delivery mode. */
     private void park(Message message) {
-        message.getMessageProperties().setDeliveryMode(MessageDeliveryMode.PERSISTENT);
-        message.getMessageProperties().setHeader(RETRY_BASE_HEADER, deaths(message));
+        var props = message.getMessageProperties();
+        props.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
+        props.setHeader(PARKED_AFTER_HEADER, retries(message));
+        props.getHeaders().remove(RETRIES_HEADER);
         rabbit.send(RabbitTopology.DLX, "", message);
         parked.increment();
     }
 
-    /** Retries since the message was last (re)published: x-death keeps counting across a DLQ replay. */
     private static long retries(Message message) {
-        return deaths(message) - (message.getMessageProperties().getHeaders().get(RETRY_BASE_HEADER) instanceof Number n
-                ? n.longValue() : 0);
-    }
-
-    /** How many times the broker has dead-lettered this message out of the main queue, ever. */
-    private static long deaths(Message message) {
-        Object header = message.getMessageProperties().getHeaders().get("x-death");
-        if (!(header instanceof List<?> deaths)) return 0;
-        for (Object d : deaths) {
-            if (d instanceof Map<?, ?> death && RabbitTopology.EMAIL_QUEUE.equals(String.valueOf(death.get("queue")))
-                    && death.get("count") instanceof Number n) {
-                return n.longValue();
-            }
-        }
-        return 0;
+        return message.getMessageProperties().getHeaders().get(RETRIES_HEADER) instanceof Number n ? n.longValue() : 0;
     }
 }

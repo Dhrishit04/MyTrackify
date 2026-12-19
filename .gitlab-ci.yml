@@ -282,8 +282,9 @@ deploy-staging:
     # Apply namespace
     - kubectl apply -f k8s/namespace.yml
 
-    # Apply secrets (idempotent)
-    - kubectl apply -f k8s/secrets.yml
+    # Secrets are created by hand in the cluster (see k8s/secrets.yml); never applied from git.
+    # Fail early if they are missing instead of deploying pods that can't start.
+    - kubectl get secret mytrackify-secrets gitlab-registry -n ${KUBE_NAMESPACE}
 
     # Apply configmap
     - kubectl apply -f k8s/configmap.yml
@@ -358,8 +359,9 @@ deploy-production:
     # Apply namespace
     - kubectl apply -f k8s/namespace.yml
 
-    # Apply secrets
-    - kubectl apply -f k8s/secrets.yml
+    # Secrets are created by hand in the cluster (see k8s/secrets.yml); never applied from git.
+    # Fail early if they are missing instead of deploying pods that can't start.
+    - kubectl get secret mytrackify-secrets gitlab-registry -n ${KUBE_NAMESPACE}
 
     # Apply configmap
     - kubectl apply -f k8s/configmap.yml
